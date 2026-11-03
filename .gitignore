@@ -35,3 +35,6 @@ Thumbs.db
 *.sln
 *.sw?
 
+.git-recovery-backup
+.agent
+.kilo

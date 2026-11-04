@@ -7,7 +7,7 @@ const {
   getMe,
   changePassword,
 } = require('../controllers/authController');
-const { requireAuth } = require('../middleware/authMiddleware');
+const { requireAuth, optionalAuth } = require('../middleware/authMiddleware');
 
 // Rate limiter for login: 10 requests per 15 minutes
 const loginLimiter = rateLimit({
@@ -26,8 +26,7 @@ router.post('/login', loginLimiter, login);
 
 // Protected auth routes
 router.post('/logout', requireAuth, logout);
-router.get('/me', requireAuth, getMe);
+router.get('/me', optionalAuth, getMe);
 router.post('/change-password', requireAuth, changePassword);
 
 module.exports = router;
-

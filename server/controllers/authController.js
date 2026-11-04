@@ -103,12 +103,12 @@ const logout = async (req, res) => {
 const getMe = async (req, res) => {
   return res.status(200).json({
     success: true,
-    user: {
+    user: req.user ? {
       id: req.user._id,
       name: req.user.name,
       email: req.user.email,
       createdAt: req.user.createdAt,
-    },
+    } : null,
   });
 };
 

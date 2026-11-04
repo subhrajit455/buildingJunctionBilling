@@ -56,11 +56,12 @@ const login = async (req, res, next) => {
       { expiresIn: '7d' }
     );
 
-    // Send JWT in httpOnly, sameSite=lax cookie (secure in production)
+    const isProduction = process.env.NODE_ENV === 'production';
+
     res.cookie(COOKIE_NAME, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      secure: isProduction,
+      sameSite: isProduction ? 'none' : 'lax',
       maxAge: SEVEN_DAYS_MS,
     });
 
@@ -82,10 +83,12 @@ const login = async (req, res, next) => {
 // @route   POST /api/auth/logout
 // @access  Protected
 const logout = async (req, res) => {
+  const isProduction = process.env.NODE_ENV === 'production';
+
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
   });
 
   return res.status(200).json({
@@ -160,4 +163,3 @@ module.exports = {
   getMe,
   changePassword,
 };
-

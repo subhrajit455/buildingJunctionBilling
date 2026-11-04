@@ -56,32 +56,39 @@ export default function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-page-bg px-4 py-12">
-      <div className="w-full max-w-md">
+    <div className="min-h-dvh flex items-center justify-center bg-page-bg px-4 py-8 pb-safe">
+      <div className="w-full max-w-sm">
         {/* Brand Header */}
-        <div className="mb-8 text-center">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-xl bg-white p-2 shadow-sm border border-border">
-            <img src={logoUrl} alt="Sibham Enterprises Logo" className="h-full w-full object-contain" />
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-surface p-2 shadow-sm">
+            <img
+              src={logoUrl}
+              alt="Sibham Enterprises Logo"
+              className="h-full w-full object-contain"
+            />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-text">
+          <h1 className="text-xl sm:text-2xl font-bold text-text">
             Sibham Enterprises
           </h1>
           <p className="mt-1 text-xs text-muted">
-            Construction Inventory &amp; Billing Management System
+            Government Contractor &amp; General Supplier
+          </p>
+          <p className="mt-0.5 text-xs text-muted">
+            GSTIN: 19DSCPK9203C1ZX
           </p>
         </div>
 
         {/* Login Card */}
         <Card className="shadow-sm">
-          <CardBody className="p-8">
+          <CardBody className="p-6 sm:p-7">
             {errorMessage && (
-              <div className="mb-6 flex items-start gap-2.5 rounded border border-red-200 bg-red-50 p-3.5 text-sm text-danger">
-                <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
+              <div className="mb-4 flex items-start gap-2.5 rounded border border-danger/20 bg-danger/10 p-3 text-sm text-danger text-left">
+                <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                 <span className="font-medium">{errorMessage}</span>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-4">
               <Input
                 label="Email Address"
                 id="email"
@@ -118,7 +125,7 @@ export default function Login() {
                     type="button"
                     tabIndex={-1}
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="text-muted hover:text-text transition-colors p-1"
+                    className="p-1 text-muted hover:text-text transition-colors"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? (
@@ -145,11 +152,10 @@ export default function Login() {
         </Card>
 
         {/* Footer info */}
-        <p className="mt-6 text-center text-xs text-muted">
+        <p className="mt-5 text-center text-xs text-muted">
           Protected Administrator Portal &bull; Single Admin Access
         </p>
       </div>
     </div>
   );
 }
-

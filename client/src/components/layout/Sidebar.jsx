@@ -76,9 +76,11 @@ export default function Sidebar({ isOpen = false, onClose }) {
               <span className="text-sm font-bold tracking-tight text-white block truncate">
                 Sibham Enterprises
               </span>
-              <span className="text-[11px] text-slate-400 block -mt-0.5 truncate">
-                Inventory &amp; Billing
-              </span>
+              {/* <span className="text-[11px] text-slate-400 block -mt-0.5 truncate"> */}
+                <p className="mt-0.5 text-xs text-muted">
+            GSTIN: 19DSCPK9203C1ZX
+          </p>
+              {/* </span> */}
             </div>
           </div>
 

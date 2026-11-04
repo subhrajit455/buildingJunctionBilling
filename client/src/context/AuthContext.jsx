@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import api from '../lib/api';
+import { clearAuthToken, getAuthToken, setAuthToken } from '../lib/authToken';
 
 const AuthContext = createContext(null);
 
@@ -10,6 +11,12 @@ export function AuthProvider({ children }) {
 
   // Check current session on app load
   const checkAuth = useCallback(async () => {
+    if (!getAuthToken()) {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
@@ -17,10 +24,13 @@ export function AuthProvider({ children }) {
       if (response.data?.success && response.data?.user) {
         setUser(response.data.user);
       } else {
+        clearAuthToken();
         setUser(null);
       }
     } catch (err) {
-      // 401 simply means not logged in
+      if (err.response?.status === 401) {
+        clearAuthToken();
+      }
       setUser(null);
     } finally {
       setLoading(false);
@@ -36,11 +46,14 @@ export function AuthProvider({ children }) {
     setError(null);
     try {
       const response = await api.post('/auth/login', { email, password });
-      if (response.data?.success && response.data?.user) {
+      if (response.data?.success && response.data?.user && response.data?.token) {
+        setAuthToken(response.data.token);
         setUser(response.data.user);
         return { success: true, user: response.data.user };
       }
-      return { success: false, message: response.data?.message || 'Login failed' };
+      throw new Error(
+        response.data?.message || 'Login response did not include an authentication token.'
+      );
     } catch (err) {
       const message =
         err.response?.data?.message || err.message || 'Login failed. Please try again.';
@@ -51,13 +64,9 @@ export function AuthProvider({ children }) {
 
   // Logout handler
   const logout = async () => {
-    try {
-      await api.post('/auth/logout');
-    } catch (err) {
-      console.error('Logout error:', err);
-    } finally {
-      setUser(null);
-    }
+    clearAuthToken();
+    setUser(null);
+    setError(null);
   };
 
   // Change password handler
@@ -96,4 +105,3 @@ export function useAuth() {
   }
   return context;
 }
-

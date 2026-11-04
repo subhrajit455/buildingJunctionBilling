@@ -3,9 +3,6 @@ const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const User = require('../models/User');
 
-const COOKIE_NAME = 'token';
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
 const loginSchema = z.object({
   email: z.string().email('Please enter a valid email address'),
   password: z.string().min(1, 'Password is required'),
@@ -56,18 +53,10 @@ const login = async (req, res, next) => {
       { expiresIn: '7d' }
     );
 
-    const isProduction = process.env.NODE_ENV === 'production';
-
-    res.cookie(COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'none',
-      maxAge: SEVEN_DAYS_MS,
-    });
-
     return res.status(200).json({
       success: true,
       message: 'Logged in successfully',
+      token,
       user: {
         id: user._id,
         name: user.name,
@@ -81,16 +70,8 @@ const login = async (req, res, next) => {
 
 // @desc    Admin logout
 // @route   POST /api/auth/logout
-// @access  Protected
+// @access  Public
 const logout = async (req, res) => {
-  const isProduction = process.env.NODE_ENV === 'production';
-
-  res.clearCookie(COOKIE_NAME, {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? 'none' : 'lax',
-  });
-
   return res.status(200).json({
     success: true,
     message: 'Logged out successfully',
@@ -99,7 +80,7 @@ const logout = async (req, res) => {
 
 // @desc    Get currently logged in admin
 // @route   GET /api/auth/me
-// @access  Protected
+// @access  Public (returns user details when a valid bearer token is provided)
 const getMe = async (req, res) => {
   return res.status(200).json({
     success: true,

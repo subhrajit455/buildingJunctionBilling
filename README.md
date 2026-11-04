@@ -32,7 +32,7 @@ A modern full-stack ERP & Billing platform for construction materials management
 │   ├── .env.example
 │   ├── .env
 │   ├── package.json
-│   └── server.js                 # Express server (CORS, Helmet, Morgan, CookieParser)
+│   └── server.js                 # Express server (CORS, Helmet, Morgan)
 └── client/
     ├── src/
     │   ├── components/
@@ -49,7 +49,8 @@ A modern full-stack ERP & Billing platform for construction materials management
     │   ├── context/
     │   │   └── AuthContext.jsx   # Auth provider checking /api/auth/me on load
     │   ├── lib/
-    │   │   ├── api.js            # Axios client with withCredentials: true
+    │   │   ├── api.js            # Axios client with bearer-token authentication
+    │   │   ├── authToken.js      # localStorage access-token helpers
     │   │   └── queryClient.js    # TanStack Query client configuration
     │   ├── pages/
     │   │   ├── Login.jsx         # Centered card login with show/hide password

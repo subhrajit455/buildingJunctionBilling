@@ -3,11 +3,9 @@ const User = require('../models/User');
 
 const requireAuth = async (req, res, next) => {
   try {
-    // Read JWT from cookie or fallback to Authorization header
-    let token = req.cookies?.token;
-    if (!token && req.headers.authorization?.startsWith('Bearer ')) {
-      token = req.headers.authorization.split(' ')[1];
-    }
+    const token = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7)
+      : null;
 
     if (!token) {
       return res.status(401).json({
@@ -37,10 +35,9 @@ const requireAuth = async (req, res, next) => {
 };
 
 const optionalAuth = async (req, res, next) => {
-  let token = req.cookies?.token;
-  if (!token && req.headers.authorization?.startsWith('Bearer ')) {
-    token = req.headers.authorization.split(' ')[1];
-  }
+  const token = req.headers.authorization?.startsWith('Bearer ')
+    ? req.headers.authorization.slice(7)
+    : null;
 
   if (!token) {
     req.user = null;

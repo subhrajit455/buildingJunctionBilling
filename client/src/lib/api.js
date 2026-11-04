@@ -1,12 +1,21 @@
 import axios from 'axios';
+import { getAuthToken } from './authToken';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
-  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
 
-export default api;
+api.interceptors.request.use((config) => {
+  const token = getAuthToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  } else {
+    delete config.headers.Authorization;
+  }
+  return config;
+});
 
+export default api;

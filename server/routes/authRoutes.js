@@ -24,9 +24,11 @@ const { requireAuth, optionalAuth } = require('../middleware/authMiddleware');
 // Public auth routes
 router.post('/login', login);
 
-// Protected auth routes
-router.post('/logout', requireAuth, logout);
+// JWT logout is completed by clearing the token in the client.
+router.post('/logout', logout);
 router.get('/me', optionalAuth, getMe);
+
+// Protected auth routes
 router.post('/change-password', requireAuth, changePassword);
 
 module.exports = router;

@@ -3,7 +3,6 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
-const cookieParser = require('cookie-parser');
 
 const connectDB = require('./config/db');
 const routes = require('./routes');
@@ -20,10 +19,20 @@ connectDB();
 app.use(helmet());
 
 // CORS configuration
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
-    credentials: true,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+
+      return callback(new Error('Not allowed by CORS'));
+    },
   })
 );
 
@@ -33,9 +42,6 @@ if (process.env.NODE_ENV === 'development') {
 } else {
   app.use(morgan('combined'));
 }
-
-// Cookie parsing
-app.use(cookieParser());
 
 // Body parsing
 app.use(express.json());
@@ -65,4 +71,3 @@ app.listen(PORT, () => {
 });
 
 module.exports = app;
-

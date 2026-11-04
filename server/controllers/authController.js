@@ -60,8 +60,8 @@ const login = async (req, res, next) => {
 
     res.cookie(COOKIE_NAME, token, {
       httpOnly: true,
-      secure: isProduction,
-      sameSite: isProduction ? 'none' : 'lax',
+      secure: true,
+      sameSite: 'none',
       maxAge: SEVEN_DAYS_MS,
     });
 

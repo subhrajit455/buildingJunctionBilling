@@ -124,7 +124,7 @@ Verify that the replica set is primary:
 ```javascript
 rs.status().ok
 ```
-It should return `1`.
+It should return `1`
 
 ---
 

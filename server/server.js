@@ -19,11 +19,7 @@ connectDB();
 app.use(helmet());
 
 // CORS configuration
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
-  .split(',')
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-
+const allowedOrigins = [process.env.CLIENT_URL, 'http://localhost:5173','https://sibhamenterprisesconstructionbilling.arnab-g.workers.dev']
 app.use(
   cors({
     origin: (origin, callback) => {

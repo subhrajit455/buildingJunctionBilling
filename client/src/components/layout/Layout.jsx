@@ -60,12 +60,12 @@ export default function Layout() {
       : 'Sibham Enterprises');
 
   return (
-    <div className="flex min-h-dvh h-dvh overflow-hidden bg-page-bg font-sans text-text print:h-auto print:overflow-visible print:bg-white">
+    <div className="flex min-h-dvh h-dvh overflow-hidden bg-page-bg font-sans text-text print:block print:h-auto print:min-h-0 print:overflow-visible print:bg-white">
       {/* Off-canvas on mobile, fixed w-64 on lg+ */}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
 
       {/* Main Content Area */}
-      <div className="flex flex-1 flex-col overflow-hidden min-w-0 print:h-auto print:overflow-visible">
+      <div className="flex flex-1 flex-col overflow-hidden min-w-0 print:block print:h-auto print:overflow-visible print:w-full">
         {/* Top bar with hamburger, title and admin badge - sticky */}
         <header className="sticky top-0 z-30 flex h-14 sm:h-16 items-center justify-between border-b border-border bg-surface px-4 sm:px-6 shadow-xs flex-shrink-0 print:hidden">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -100,7 +100,7 @@ export default function Layout() {
         </header>
 
         {/* Content max width 1280px, padding 16px on phones, 24px on lg+ */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-5 lg:p-6 print:p-0 print:overflow-visible print:h-auto">
+        <main className="flex-1 overflow-y-auto p-4 sm:p-5 lg:p-6 print:block print:p-0 print:overflow-visible print:h-auto print:w-full">
           <div className="mx-auto max-w-[1280px] w-full print:max-w-none">
             <Outlet />
           </div>

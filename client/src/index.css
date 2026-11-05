@@ -54,25 +54,43 @@ body {
     display: none !important;
   }
 
-  /* Reset body and layout for clean print */
+  /* Reset body and layout for clean print without flex/overflow scroll traps */
   html,
   body,
   #root {
+    display: block !important;
     background: #ffffff !important;
     color: #0f172a !important;
     margin: 0 !important;
     padding: 0 !important;
     height: auto !important;
     min-height: 0 !important;
+    max-height: none !important;
     overflow: visible !important;
     box-shadow: none !important;
+    position: static !important;
   }
 
-  /* Allow main content to expand naturally across pages */
-  main,
-  div {
+  #root > div {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  main {
+    display: block !important;
     overflow: visible !important;
     height: auto !important;
+    max-height: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  div {
+    overflow: visible !important;
+    max-height: none !important;
   }
 
   @page {

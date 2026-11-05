@@ -10,6 +10,8 @@ import {
   ArrowUpRight,
   Plus,
   ArrowLeft,
+  Printer,
+  Download,
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
@@ -72,6 +74,251 @@ export default function Ledgers() {
   const [customerPaymentError, setCustomerPaymentError] = useState('');
 
   const [toastMessage, setToastMessage] = useState(null);
+  const [downloadingPDF, setDownloadingPDF] = useState(false);
+
+  // Business settings for print & PDF header
+  const { data: settingsResponse } = useQuery({
+    queryKey: ['settings'],
+    queryFn: async () => {
+      const res = await api.get('/settings');
+      return res.data?.data;
+    },
+  });
+
+  const settings = settingsResponse || {
+    businessName: 'Sibham Enterprises',
+    gstin: '19DSCPK9203C1ZX',
+    address: 'Government Contractor & General Supplier',
+    phone: '',
+    state: 'West Bengal',
+  };
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleDownloadPDF = async ({
+    partyType,
+    party,
+    entries,
+    closingBalance,
+  }) => {
+    if (!party) return;
+    setDownloadingPDF(true);
+
+    try {
+      let allEntries = entries;
+      try {
+        const endpoint =
+          partyType === 'supplier'
+            ? `/suppliers/${party._id}/ledger`
+            : `/customers/${party._id}/ledger`;
+        const res = await api.get(endpoint, { params: { limit: 1000 } });
+        const fetched = res.data?.data?.entries || res.data?.entries;
+        if (Array.isArray(fetched) && fetched.length > 0) {
+          allEntries = fetched;
+        }
+      } catch {
+        // Fallback to loaded entries
+      }
+
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const primaryColor = [194, 65, 12]; // #C2410C
+      const darkColor = [15, 23, 42];     // #0F172A
+      const mutedColor = [100, 116, 139]; // #64748B
+
+      // 1. Business Header (Left)
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.setTextColor(...darkColor);
+      doc.text(settings.businessName || 'Sibham Enterprises', 14, 18);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...mutedColor);
+      let y = 23;
+      if (settings.address) {
+        doc.text(settings.address, 14, y);
+        y += 4;
+      }
+      const contactInfo = [
+        settings.phone ? `Phone: ${settings.phone}` : '',
+        settings.gstin ? `GSTIN: ${settings.gstin}` : '',
+        settings.state ? `State: ${settings.state}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+      if (contactInfo) {
+        doc.text(contactInfo, 14, y);
+        y += 5;
+      }
+
+      // 2. Statement Title (Right Header)
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(...primaryColor);
+      const titleText =
+        partyType === 'supplier'
+          ? 'SUPPLIER LEDGER STATEMENT'
+          : 'CUSTOMER LEDGER STATEMENT';
+      doc.text(titleText, 196, 18, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...mutedColor);
+      doc.text(`Generated: ${formatDate(new Date())}`, 196, 24, { align: 'right' });
+
+      // Divider line
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.5);
+      doc.line(14, Math.max(y + 2, 30), 196, Math.max(y + 2, 30));
+
+      // 3. Party & Balance Info Box
+      const boxY = Math.max(y + 6, 34);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.setTextColor(...darkColor);
+      doc.text(
+        partyType === 'supplier' ? 'Supplier Details:' : 'Customer Details:',
+        14,
+        boxY
+      );
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.text(party.name || 'Account Statement', 14, boxY + 5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...mutedColor);
+      let partyMetaY = boxY + 10;
+      const metaParts = [
+        party.phone ? `Phone: ${party.phone}` : '',
+        party.gstin ? `GSTIN: ${party.gstin}` : '',
+        party.state ? `State: ${party.state}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+      if (metaParts) {
+        doc.text(metaParts, 14, partyMetaY);
+        partyMetaY += 4;
+      }
+      if (party.address) {
+        doc.text(party.address, 14, partyMetaY);
+        partyMetaY += 4;
+      }
+
+      // Current Closing Balance Summary Box (Right side of party box)
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(126, boxY - 1, 70, 19, 2, 2, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...mutedColor);
+      doc.text('Current Closing Balance', 130, boxY + 4);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      if (closingBalance > 0) {
+        doc.setTextColor(185, 28, 28); // danger
+      } else if (closingBalance < 0) {
+        doc.setTextColor(21, 128, 61); // success
+      } else {
+        doc.setTextColor(...mutedColor);
+      }
+      doc.text(`Rs. ${Number(Math.abs(closingBalance)).toFixed(2)}`, 130, boxY + 10);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      const balanceSubtext =
+        partyType === 'supplier'
+          ? closingBalance > 0
+            ? '(Amount We Owe Supplier)'
+            : closingBalance < 0
+            ? '(Advance Balance)'
+            : '(Settled)'
+          : closingBalance > 0
+          ? '(Amount Customer Owes Us)'
+          : closingBalance < 0
+          ? '(Advance Deposit)'
+          : '(Settled)';
+      doc.text(balanceSubtext, 130, boxY + 14.5);
+
+      // 4. Ledger Entries Table
+      const tableStartY = Math.max(partyMetaY + 4, boxY + 22);
+
+      const isSupplier = partyType === 'supplier';
+      const headColumns = isSupplier
+        ? ['#', 'Date', 'Description / Ref', 'Ref Type', 'Debit (-)', 'Credit (+)', 'Balance']
+        : ['#', 'Date', 'Description / Ref', 'Ref Type', 'Debit (+)', 'Credit (-)', 'Balance'];
+
+      const tableRows = allEntries.map((e, idx) => {
+        const isDebit = e.type === 'debit';
+        const isCredit = e.type === 'credit';
+        const debitStr = isDebit ? `Rs. ${Number(e.amount).toFixed(2)}` : '—';
+        const creditStr = isCredit ? `Rs. ${Number(e.amount).toFixed(2)}` : '—';
+        const balStr = `Rs. ${Number(Math.abs(e.balanceAfter)).toFixed(2)}`;
+
+        return [
+          idx + 1,
+          formatDate(e.date),
+          e.narration || e.refType || '-',
+          (e.refType || '').toUpperCase(),
+          debitStr,
+          creditStr,
+          balStr,
+        ];
+      });
+
+      autoTable(doc, {
+        startY: tableStartY,
+        head: [headColumns],
+        body: tableRows,
+        theme: 'striped',
+        headStyles: {
+          fillColor: darkColor,
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8,
+          halign: 'left',
+        },
+        columnStyles: {
+          0: { cellWidth: 8, halign: 'center' },
+          1: { cellWidth: 22 },
+          2: { cellWidth: 'auto' },
+          3: { cellWidth: 24, fontSize: 7 },
+          4: { cellWidth: 26, halign: 'right' },
+          5: { cellWidth: 26, halign: 'right' },
+          6: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+        },
+        styles: {
+          fontSize: 8,
+          cellPadding: 2.5,
+          textColor: darkColor,
+        },
+        margin: { left: 14, right: 14 },
+      });
+
+      const safeName = (party.name || 'Party').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeDate = new Date().toISOString().split('T')[0];
+      doc.save(`${safeName}-${partyType}-Ledger-${safeDate}.pdf`);
+    } catch (err) {
+      console.error('Ledger PDF export error:', err);
+      window.print();
+    } finally {
+      setDownloadingPDF(false);
+    }
+  };
 
   // -------------------------------------------------------------
   // 1. SUPPLIERS DATA
@@ -254,13 +501,15 @@ export default function Ledgers() {
       )}
 
       {/* Header */}
-      <PageHeader
-        title="Ledgers &amp; Statements"
-        description="Track supplier payables and customer receivables with chronological running balance statements."
-      />
+      <div className="print:hidden">
+        <PageHeader
+          title="Ledgers &amp; Statements"
+          description="Track supplier payables and customer receivables with chronological running balance statements."
+        />
+      </div>
 
       {/* Tab navigation: Suppliers | Customers */}
-      <div className="flex border-b border-border">
+      <div className="flex border-b border-border print:hidden">
         <button
           type="button"
           onClick={() => {
@@ -295,9 +544,9 @@ export default function Ledgers() {
       {/* TAB 1: SUPPLIERS LEDGER */}
       {/* ============================================================== */}
       {activeTab === 'suppliers' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 print:block">
           {/* Left Column: Suppliers Directory */}
-          <div className={`lg:col-span-4 space-y-4 ${mobileView === 'statement' ? 'hidden lg:block' : 'block'}`}>
+          <div className={`lg:col-span-4 space-y-4 print:hidden ${mobileView === 'statement' ? 'hidden lg:block' : 'block'}`}>
             <Card className="shadow-xs">
               <CardHeader className="py-3 px-4">
                 <div className="relative">
@@ -380,9 +629,9 @@ export default function Ledgers() {
           </div>
 
           {/* Right Column: Supplier Statement */}
-          <div className={`lg:col-span-8 space-y-4 ${mobileView === 'list' ? 'hidden lg:block' : 'block'}`}>
+          <div className={`lg:col-span-8 print:!block print:w-full space-y-4 ${mobileView === 'list' ? 'hidden lg:block' : 'block'}`}>
             {/* Mobile Back Button to list */}
-            <div className="lg:hidden pb-1">
+            <div className="lg:hidden pb-1 print:hidden">
               <Button
                 variant="ghost"
                 size="sm"
@@ -401,7 +650,7 @@ export default function Ledgers() {
                 </CardBody>
               </Card>
             ) : (
-              <Card className="shadow-xs">
+              <Card className="shadow-xs print:border-none print:shadow-none">
                 <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
                     <h2 className="text-base font-bold text-text">
@@ -413,7 +662,7 @@ export default function Ledgers() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
                     <div className="text-left sm:text-right">
                       <span className="text-xs text-muted block">Current Balance</span>
                       <span
@@ -434,24 +683,89 @@ export default function Ledgers() {
                       </span>
                     </div>
 
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => {
-                        setSupplierPaymentAmount('');
-                        setSupplierPaymentNote('');
-                        setSupplierPaymentError('');
-                        setIsSupplierPaymentModalOpen(true);
-                      }}
-                      className="gap-1.5 min-h-[44px]"
-                    >
-                      <CreditCard className="h-4 w-4" />
-                      <span>Record Payment</span>
-                    </Button>
+                    <div className="flex items-center gap-2 print:hidden">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handlePrint}
+                        className="gap-1.5 min-h-[44px]"
+                        title="Print statement"
+                      >
+                        <Printer className="h-4 w-4" />
+                        <span className="hidden sm:inline">Print</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={downloadingPDF}
+                        disabled={downloadingPDF}
+                        onClick={() =>
+                          handleDownloadPDF({
+                            partyType: 'supplier',
+                            party: activeSupplier,
+                            entries:
+                              supplierLedgerData?.data?.entries ||
+                              supplierLedgerData?.entries ||
+                              [],
+                            closingBalance: Number(activeSupplier.currentBalance || 0),
+                          })
+                        }
+                        className="gap-1.5 min-h-[44px]"
+                        title="Download statement PDF"
+                      >
+                        <Download className="h-4 w-4" />
+                        <span className="hidden sm:inline">Download</span>
+                      </Button>
+
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setSupplierPaymentAmount('');
+                          setSupplierPaymentNote('');
+                          setSupplierPaymentError('');
+                          setIsSupplierPaymentModalOpen(true);
+                        }}
+                        className="gap-1.5 min-h-[44px]"
+                      >
+                        <CreditCard className="h-4 w-4" />
+                        <span>Record Payment</span>
+                      </Button>
+                    </div>
                   </div>
                 </CardHeader>
 
                 <CardBody className="p-3 sm:p-0">
+                  {/* Printable Statement Header (visible during window.print) */}
+                  <div className="hidden print:!block p-4 border-b border-border">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h1 className="text-xl font-bold text-text">
+                          {settings.businessName || 'Sibham Enterprises'}
+                        </h1>
+                        <p className="text-xs text-muted">
+                          {settings.address || 'Government Contractor & General Supplier'}
+                        </p>
+                        {settings.gstin && (
+                          <p className="text-xs text-muted">GSTIN: {settings.gstin}</p>
+                        )}
+                        {settings.phone && (
+                          <p className="text-xs text-muted">Phone: {settings.phone}</p>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <h2 className="text-base font-bold text-text uppercase tracking-wide">
+                          Supplier Ledger Statement
+                        </h2>
+                        <p className="text-xs text-muted">
+                          Statement Date: {formatDate(new Date())}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                   {supplierLedgerLoading ? (
                     <div className="flex h-64 items-center justify-center">
                       <Spinner size="md" />
@@ -467,7 +781,7 @@ export default function Ledgers() {
                   ) : (
                     <>
                       {/* Mobile Statement Cards (< md) */}
-                      <div className="block md:hidden space-y-2.5">
+                      <div className="block md:hidden space-y-2.5 print:hidden">
                         {(supplierLedgerData.data?.entries || supplierLedgerData.entries || []).map((entry) => {
                           const isDebit = entry.type === 'debit';
                           const isCredit = entry.type === 'credit';
@@ -513,8 +827,8 @@ export default function Ledgers() {
                       </div>
 
                       {/* Desktop Statement Table (>= md) */}
-                      <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-left text-sm text-text border-collapse">
+                      <div className="hidden md:block overflow-x-auto print:!block print:overflow-visible">
+                        <table className="w-full text-left text-sm text-text border-collapse print:text-xs">
                           <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
                             <tr>
                               <th className="px-4 py-3">Date</th>
@@ -570,7 +884,7 @@ export default function Ledgers() {
 
                       {/* Pagination for statement */}
                       {supplierLedgerData.pagination && (
-                        <div className="p-3 sm:p-4">
+                        <div className="p-3 sm:p-4 print:hidden">
                           <Pagination
                             currentPage={supplierLedgerData.pagination.page || supplierPage}
                             totalPages={supplierLedgerData.pagination.totalPages || 1}
@@ -593,9 +907,9 @@ export default function Ledgers() {
       {/* TAB 2: CUSTOMERS LEDGER */}
       {/* ============================================================== */}
       {activeTab === 'customers' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 print:block">
           {/* Left Column: Customers Directory */}
-          <div className={`lg:col-span-4 space-y-4 ${mobileView === 'statement' ? 'hidden lg:block' : 'block'}`}>
+          <div className={`lg:col-span-4 space-y-4 print:hidden ${mobileView === 'statement' ? 'hidden lg:block' : 'block'}`}>
             <Card className="shadow-xs">
               <CardHeader className="py-3 px-4 flex items-center justify-between gap-2">
                 <div className="relative flex-1">
@@ -702,9 +1016,9 @@ export default function Ledgers() {
           </div>
 
           {/* Right Column: Customer Statement */}
-          <div className={`lg:col-span-8 space-y-4 ${mobileView === 'list' ? 'hidden lg:block' : 'block'}`}>
+          <div className={`lg:col-span-8 print:!block print:w-full space-y-4 ${mobileView === 'list' ? 'hidden lg:block' : 'block'}`}>
             {/* Mobile Back Button to list */}
-            <div className="lg:hidden pb-1">
+            <div className="lg:hidden pb-1 print:hidden">
               <Button
                 variant="ghost"
                 size="sm"
@@ -723,7 +1037,7 @@ export default function Ledgers() {
                 </CardBody>
               </Card>
             ) : (
-              <Card className="shadow-xs">
+              <Card className="shadow-xs print:border-none print:shadow-none">
                 <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
                     <h2 className="text-base font-bold text-text">
@@ -745,7 +1059,7 @@ export default function Ledgers() {
                         : (activeCustomer.currentBalance || 0);
 
                     return (
-                      <div className="flex items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
                         <div className="text-left sm:text-right">
                           <span className="text-xs text-muted block">Current Balance</span>
                           <span
@@ -768,26 +1082,91 @@ export default function Ledgers() {
                           </span>
                         </div>
 
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => {
-                            setCustomerPaymentAmount('');
-                            setCustomerPaymentNote('');
-                            setCustomerPaymentError('');
-                            setIsCustomerPaymentModalOpen(true);
-                          }}
-                          className="gap-1.5 min-h-[44px]"
-                        >
-                          <CreditCard className="h-4 w-4" />
-                          <span>Receive Payment</span>
-                        </Button>
+                        <div className="flex items-center gap-2 print:hidden">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={handlePrint}
+                            className="gap-1.5 min-h-[44px]"
+                            title="Print statement"
+                          >
+                            <Printer className="h-4 w-4" />
+                            <span className="hidden sm:inline">Print</span>
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            loading={downloadingPDF}
+                            disabled={downloadingPDF}
+                            onClick={() =>
+                              handleDownloadPDF({
+                                partyType: 'customer',
+                                party: activeCustomer,
+                                entries:
+                                  customerLedgerData?.data?.entries ||
+                                  customerLedgerData?.entries ||
+                                  [],
+                                closingBalance: Number(displayedBal || 0),
+                              })
+                            }
+                            className="gap-1.5 min-h-[44px]"
+                            title="Download statement PDF"
+                          >
+                            <Download className="h-4 w-4" />
+                            <span className="hidden sm:inline">Download</span>
+                          </Button>
+
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              setCustomerPaymentAmount('');
+                              setCustomerPaymentNote('');
+                              setCustomerPaymentError('');
+                              setIsCustomerPaymentModalOpen(true);
+                            }}
+                            className="gap-1.5 min-h-[44px]"
+                          >
+                            <CreditCard className="h-4 w-4" />
+                            <span>Receive Payment</span>
+                          </Button>
+                        </div>
                       </div>
                     );
                   })()}
                 </CardHeader>
 
                 <CardBody className="p-3 sm:p-0">
+                  {/* Printable Statement Header (visible during window.print) */}
+                  <div className="hidden print:!block p-4 border-b border-border">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h1 className="text-xl font-bold text-text">
+                          {settings.businessName || 'Sibham Enterprises'}
+                        </h1>
+                        <p className="text-xs text-muted">
+                          {settings.address || 'Government Contractor & General Supplier'}
+                        </p>
+                        {settings.gstin && (
+                          <p className="text-xs text-muted">GSTIN: {settings.gstin}</p>
+                        )}
+                        {settings.phone && (
+                          <p className="text-xs text-muted">Phone: {settings.phone}</p>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <h2 className="text-base font-bold text-text uppercase tracking-wide">
+                          Customer Ledger Statement
+                        </h2>
+                        <p className="text-xs text-muted">
+                          Statement Date: {formatDate(new Date())}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                   {customerLedgerLoading ? (
                     <div className="flex h-64 items-center justify-center">
                       <Spinner size="md" />
@@ -803,7 +1182,7 @@ export default function Ledgers() {
                   ) : (
                     <>
                       {/* Mobile Statement Cards (< md) */}
-                      <div className="block md:hidden space-y-2.5">
+                      <div className="block md:hidden space-y-2.5 print:hidden">
                         {(customerLedgerData.data?.entries || customerLedgerData.entries || []).map((entry) => {
                           const isDebit = entry.type === 'debit';
                           const isCredit = entry.type === 'credit';
@@ -849,8 +1228,8 @@ export default function Ledgers() {
                       </div>
 
                       {/* Desktop Statement Table (>= md) */}
-                      <div className="hidden md:block overflow-x-auto">
-                        <table className="w-full text-left text-sm text-text border-collapse">
+                      <div className="hidden md:block overflow-x-auto print:!block print:overflow-visible">
+                        <table className="w-full text-left text-sm text-text border-collapse print:text-xs">
                           <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
                             <tr>
                               <th className="px-4 py-3">Date</th>
@@ -906,7 +1285,7 @@ export default function Ledgers() {
 
                       {/* Pagination for customer statement */}
                       {customerLedgerData.pagination && (
-                        <div className="p-3 sm:p-4">
+                        <div className="p-3 sm:p-4 print:hidden">
                           <Pagination
                             currentPage={customerLedgerData.pagination.page || customerPage}
                             totalPages={customerLedgerData.pagination.totalPages || 1}

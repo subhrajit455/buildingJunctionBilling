@@ -356,11 +356,35 @@ const updateQuotationStatus = async (id, newStatus) => {
   return quotation;
 };
 
+/**
+ * Delete a quotation.
+ * Converted quotations cannot be deleted.
+ *
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+const deleteQuotation = async (id) => {
+  const quotation = await Quotation.findById(id);
+  if (!quotation) {
+    throw new Error('Quotation not found');
+  }
+
+  if (quotation.status === 'converted') {
+    throw new Error(
+      'Cannot delete a quotation that has already been converted to an invoice'
+    );
+  }
+
+  await Quotation.findByIdAndDelete(id);
+  return { success: true, quotationNo: quotation.quotationNo };
+};
+
 module.exports = {
   createQuotation,
   getQuotations,
   getQuotationById,
   updateQuotation,
   updateQuotationStatus,
+  deleteQuotation,
 };
 

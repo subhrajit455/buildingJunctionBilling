@@ -60,9 +60,25 @@ const getSaleById = async (req, res, next) => {
   }
 };
 
+// @desc    Delete a sale invoice
+// @route   DELETE /api/sales/:id
+// @access  Protected
+const deleteSale = async (req, res, next) => {
+  try {
+    const result = await saleService.deleteSale(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: `Invoice ${result.invoiceNo} deleted successfully`,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createSale,
   getSales,
   getSaleById,
+  deleteSale,
 };
 

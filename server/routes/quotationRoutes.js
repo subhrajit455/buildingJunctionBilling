@@ -6,6 +6,7 @@ const {
   getQuotationById,
   updateQuotation,
   updateQuotationStatus,
+  deleteQuotation,
 } = require('../controllers/quotationController');
 
 router.route('/')
@@ -14,7 +15,8 @@ router.route('/')
 
 router.route('/:id')
   .get(getQuotationById)
-  .put(updateQuotation);
+  .put(updateQuotation)
+  .delete(deleteQuotation);
 
 router.route('/:id/status')
   .patch(updateQuotationStatus);

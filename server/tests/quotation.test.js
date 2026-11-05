@@ -8,7 +8,7 @@ import Settings from '../models/Settings';
 import StockMovement from '../models/StockMovement';
 import LedgerEntry from '../models/LedgerEntry';
 import Counter from '../models/Counter';
-import { createQuotation, getQuotationById } from '../services/quotationService';
+import { createQuotation, getQuotationById, deleteQuotation } from '../services/quotationService';
 import { createSale } from '../services/saleService';
 
 const TEST_DB_URI =
@@ -370,6 +370,78 @@ describe('Quotations Backend', () => {
     // Verify no ledger entries were created
     const ledgerCount = await LedgerEntry.countDocuments();
     expect(ledgerCount).toBe(0);
+  });
+
+  it('6. Delete quotation successfully and prevent deleting converted quotation', async () => {
+    const customer = await Customer.create({
+      name: 'Builder X',
+      state: 'West Bengal',
+    });
+
+    const product = await Product.create({
+      name: 'Steel Rods',
+      baseUnit: 'kg',
+      gstRate: 18,
+      units: [{ name: 'kg', factor: 1, sellingPrice: 65 }],
+      currentStock: 100,
+    });
+
+    // Create quotation
+    const quotation = await createQuotation({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'kg',
+          quantity: 10,
+          rate: 65,
+          gstRate: 18,
+        },
+      ],
+    });
+
+    expect(quotation.status).toBe('open');
+
+    // Delete quotation
+    const delRes = await deleteQuotation(quotation._id.toString());
+    expect(delRes.success).toBe(true);
+
+    const checkQuo = await Quotation.findById(quotation._id);
+    expect(checkQuo).toBeNull();
+
+    // Now test converted quotation deletion blocking
+    const quotation2 = await createQuotation({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'kg',
+          quantity: 5,
+          rate: 65,
+          gstRate: 18,
+        },
+      ],
+    });
+
+    // Convert quotation2 to sale
+    await createSale({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'kg',
+          quantity: 5,
+          rate: 65,
+          gstRate: 18,
+        },
+      ],
+      quotationId: quotation2._id.toString(),
+    });
+
+    // Expect deleteQuotation to throw
+    await expect(deleteQuotation(quotation2._id.toString())).rejects.toThrow(
+      /Cannot delete a quotation that has already been converted/i
+    );
   });
 });
 

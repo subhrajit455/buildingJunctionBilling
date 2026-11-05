@@ -342,8 +342,89 @@ const getSaleById = async (id) => {
   return sale;
 };
 
+/**
+ * Deletes a sale invoice in a transaction, restores product stock,
+ * records StockMovement audit entries, removes related customer ledger entries,
+ * reconciles customer balances, and unlinks any converted quotation.
+ *
+ * @param {string} id
+ * @returns {Promise<Object>}
+ */
+const deleteSale = async (id) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const sale = await Sale.findById(id).session(session);
+    if (!sale) {
+      throw new Error('Invoice not found');
+    }
+
+    const cancelDate = new Date();
+
+    // 1. Restore product stock and record reversing StockMovements
+    for (const item of sale.items) {
+      const product = await Product.findById(item.product).session(session);
+      if (product) {
+        const newStock = round(product.currentStock + item.baseQty, 4);
+        product.currentStock = newStock;
+        await product.save({ session });
+
+        await StockMovement.create(
+          [
+            {
+              product: product._id,
+              type: 'sale_cancel',
+              baseQty: item.baseQty,
+              stockAfter: newStock,
+              rate: item.rate,
+              refType: 'sale_cancel',
+              refId: sale.invoiceNo,
+              note: `Invoice deleted: ${sale.invoiceNo}`,
+              date: cancelDate,
+            },
+          ],
+          { session }
+        );
+      }
+    }
+
+    // 2. Remove ledger entries generated for this sale
+    await LedgerEntry.deleteMany(
+      {
+        partyType: 'customer',
+        partyId: sale.customer,
+        refId: sale._id,
+      },
+      { session }
+    );
+
+    // 3. Reconcile remaining customer invoices & payments
+    await customerService.reconcileCustomerInvoices(sale.customer, session);
+
+    // 4. If any quotation was converted into this sale, revert its status to 'open' and clear saleId
+    await Quotation.updateMany(
+      { saleId: sale._id },
+      { $set: { status: 'open', saleId: null } },
+      { session }
+    );
+
+    // 5. Delete the Sale document
+    await Sale.findByIdAndDelete(id).session(session);
+
+    await session.commitTransaction();
+    return { success: true, invoiceNo: sale.invoiceNo };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
 module.exports = {
   createSale,
   getSales,
   getSaleById,
+  deleteSale,
 };

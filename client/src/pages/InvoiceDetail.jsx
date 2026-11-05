@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
   Download,
   Printer,
+  Trash2,
   AlertCircle,
   CheckCircle2,
   Clock,
@@ -21,13 +22,17 @@ import { formatCurrency, formatDate, numberToWords } from '../utils/format';
 import Button from '../components/ui/Button';
 import Spinner from '../components/ui/Spinner';
 import Badge from '../components/ui/Badge';
+import Modal from '../components/ui/Modal';
 import logoUrl from '../assets/logo.png';
 
 export default function InvoiceDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const printRef = useRef(null);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // Fetch sale invoice
   const {
@@ -60,6 +65,26 @@ export default function InvoiceDetail() {
     phone: '9876543210',
     state: 'West Bengal',
   };
+
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.delete(`/sales/${id}`);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer-ledger'] });
+      navigate('/billing');
+    },
+    onError: (err) => {
+      setDeleteError(
+        err.response?.data?.message || err.message || 'Failed to delete invoice'
+      );
+    },
+  });
 
   const handlePrint = () => {
     window.print();
@@ -195,6 +220,18 @@ export default function InvoiceDetail() {
           >
             <Download className="h-4 w-4" />
             <span>{downloadingPDF ? 'Generating...' : 'Download PDF'}</span>
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            onClick={() => {
+              setDeleteError('');
+              setIsDeleteModalOpen(true);
+            }}
+            className="gap-2 shadow-sm min-h-[44px]"
+          >
+            <Trash2 className="h-4 w-4" />
+            <span>Delete Invoice</span>
           </Button>
         </div>
       </div>
@@ -514,6 +551,49 @@ export default function InvoiceDetail() {
         </div>
       </div>
       </div>
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={isDeleteModalOpen}
+        onClose={() => !deleteMutation.isPending && setIsDeleteModalOpen(false)}
+        title="Delete Invoice"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-text">
+            Are you sure you want to delete invoice{' '}
+            <span className="font-bold text-primary">{sale.invoiceNo}</span>?
+          </p>
+          <p className="text-xs text-muted">
+            This will restore product stock, update the customer ledger, and permanently remove this invoice. This action cannot be undone.
+          </p>
+
+          {deleteError && (
+            <div className="rounded-lg bg-red-50 p-3 text-xs text-danger border border-red-200">
+              {deleteError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsDeleteModalOpen(false)}
+              disabled={deleteMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => deleteMutation.mutate()}
+              loading={deleteMutation.isPending}
+              disabled={deleteMutation.isPending}
+            >
+              Confirm Delete
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

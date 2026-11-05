@@ -121,11 +121,27 @@ const updateQuotationStatus = async (req, res, next) => {
   }
 };
 
+// @desc    Delete a quotation
+// @route   DELETE /api/quotations/:id
+// @access  Protected
+const deleteQuotation = async (req, res, next) => {
+  try {
+    const result = await quotationService.deleteQuotation(req.params.id);
+    res.status(200).json({
+      success: true,
+      message: `Quotation ${result.quotationNo} deleted successfully`,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createQuotation,
   getQuotations,
   getQuotationById,
   updateQuotation,
   updateQuotationStatus,
+  deleteQuotation,
 };
 

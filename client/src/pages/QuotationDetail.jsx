@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Receipt,
   FileCheck,
+  Trash2,
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate, numberToWords } from '../utils/format';
@@ -23,6 +24,7 @@ import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import Card, { CardBody } from '../components/ui/Card';
+import Modal from '../components/ui/Modal';
 import logoUrl from '../assets/logo.png';
 
 export default function QuotationDetail() {
@@ -33,6 +35,8 @@ export default function QuotationDetail() {
 
   const [downloadingPDF, setDownloadingPDF] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   // Fetch quotation
   const {
@@ -82,6 +86,23 @@ export default function QuotationDetail() {
     onError: (err) => {
       setActionError(
         err.response?.data?.message || err.message || 'Failed to update status'
+      );
+    },
+  });
+
+  // Delete mutation
+  const deleteMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.delete(`/quotations/${id}`);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['quotations'] });
+      navigate('/quotations');
+    },
+    onError: (err) => {
+      setDeleteError(
+        err.response?.data?.message || err.message || 'Failed to delete quotation'
       );
     },
   });
@@ -486,6 +507,22 @@ export default function QuotationDetail() {
               <span>Reopen Quotation</span>
             </Button>
           )}
+
+          {/* Delete Action (only if not converted to an invoice) */}
+          {!isConverted && (
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                setDeleteError('');
+                setIsDeleteModalOpen(true);
+              }}
+              className="gap-1.5 shadow-sm min-h-[44px]"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>Delete</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -769,6 +806,49 @@ export default function QuotationDetail() {
         </div>
       </div>
       </div>
+      {/* Delete Confirmation Modal */}
+      <Modal
+        isOpen={isDeleteModalOpen}
+        onClose={() => !deleteMutation.isPending && setIsDeleteModalOpen(false)}
+        title="Delete Quotation"
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-text">
+            Are you sure you want to delete quotation{' '}
+            <span className="font-bold text-primary">{quotation.quotationNo}</span>?
+          </p>
+          <p className="text-xs text-muted">
+            This will permanently remove this quotation. This action cannot be undone.
+          </p>
+
+          {deleteError && (
+            <div className="rounded-lg bg-red-50 p-3 text-xs text-danger border border-red-200">
+              {deleteError}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsDeleteModalOpen(false)}
+              disabled={deleteMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => deleteMutation.mutate()}
+              loading={deleteMutation.isPending}
+              disabled={deleteMutation.isPending}
+            >
+              Confirm Delete
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

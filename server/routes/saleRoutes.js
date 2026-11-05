@@ -4,6 +4,7 @@ const {
   createSale,
   getSales,
   getSaleById,
+  deleteSale,
 } = require('../controllers/saleController');
 
 router.route('/')
@@ -11,7 +12,8 @@ router.route('/')
   .post(createSale);
 
 router.route('/:id')
-  .get(getSaleById);
+  .get(getSaleById)
+  .delete(deleteSale);
 
 module.exports = router;
 

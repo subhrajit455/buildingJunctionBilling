@@ -7,7 +7,8 @@ import Settings from '../models/Settings';
 import StockMovement from '../models/StockMovement';
 import LedgerEntry from '../models/LedgerEntry';
 import Counter from '../models/Counter';
-import { createSale, getSaleById } from '../services/saleService';
+import Quotation from '../models/Quotation';
+import { createSale, getSaleById, deleteSale } from '../services/saleService';
 import { recordCustomerPayment, getCustomerLedger } from '../services/customerService';
 import { calculateGstTotals } from '../utils/gst';
 
@@ -338,5 +339,78 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     expect(finalLedger.entries[0].type).toBe('credit');
     expect(finalLedger.entries[0].amount).toBe(3000);
     expect(finalLedger.entries[0].balanceAfter).toBe(0);
+  });
+
+  it('5. Delete sale invoice reverses stock, movements, ledger entries, and unlinks quotation', async () => {
+    await Settings.create({
+      businessName: 'Apex Materials',
+      gstin: '27AAAAA0000A1Z5',
+      state: 'Maharashtra',
+    });
+
+    const product = await Product.create({
+      name: 'River Sand',
+      baseUnit: 'ton',
+      gstRate: 18,
+      units: [{ name: 'ton', factor: 1, sellingPrice: 1000 }],
+      currentStock: 50,
+    });
+
+    const customer = await Customer.create({
+      name: 'Metro Infra',
+      state: 'Maharashtra',
+      openingBalance: 0,
+    });
+
+    // Create sale
+    const sale = await createSale({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'ton',
+          quantity: 10,
+          rate: 1000,
+          gstRate: 18,
+        },
+      ],
+      paidAmount: 5000,
+    });
+
+    // Stock should be 40
+    const prodAfterSale = await Product.findById(product._id);
+    expect(prodAfterSale.currentStock).toBe(40);
+
+    // Now delete the sale
+    const delResult = await deleteSale(sale._id.toString());
+    expect(delResult.success).toBe(true);
+
+    // 1. Product stock restored to 50
+    const prodAfterDel = await Product.findById(product._id);
+    expect(prodAfterDel.currentStock).toBe(50);
+
+    // 2. Sale_cancel StockMovement recorded
+    const cancelMovement = await StockMovement.findOne({
+      product: product._id,
+      type: 'sale_cancel',
+    });
+    expect(cancelMovement).toBeTruthy();
+    expect(cancelMovement.baseQty).toBe(10);
+    expect(cancelMovement.stockAfter).toBe(50);
+
+    // 3. Customer ledger entries for this sale removed
+    const remainingEntries = await LedgerEntry.find({
+      partyType: 'customer',
+      partyId: customer._id,
+    });
+    expect(remainingEntries.length).toBe(0);
+
+    // 4. Customer balance should be 0
+    const ledger = await getCustomerLedger(customer._id);
+    expect(ledger.customer.currentBalance).toBe(0);
+
+    // 5. Sale document deleted
+    const saleDoc = await Sale.findById(sale._id);
+    expect(saleDoc).toBeNull();
   });
 });

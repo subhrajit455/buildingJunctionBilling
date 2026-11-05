@@ -489,9 +489,10 @@ export default function Dashboard() {
                             e.stopPropagation();
                             navigate(`/billing/${sale._id}`);
                           }}
-                          className="h-8 w-8 p-0 text-slate-500 hover:text-primary"
+                          className="h-9 w-9 sm:h-8 sm:w-8 p-0 min-h-0 inline-flex items-center justify-center text-slate-500 hover:text-primary"
+                          aria-label={`View invoice ${sale.invoiceNo}`}
                         >
-                          <Eye className="h-4 w-4" />
+                          <Eye className="h-5 w-5 sm:h-4 sm:w-4" />
                         </Button>
                       </TableCell>
                     </TableRow>

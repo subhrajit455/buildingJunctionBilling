@@ -32,6 +32,15 @@ const customerSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    openingBalanceDate: {
+      type: Date,
+      default: null,
+    },
+    openingBalanceNotes: {
+      type: String,
+      trim: true,
+      default: '',
+    },
     isActive: {
       type: Boolean,
       default: true,

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Plus, Search, Receipt, AlertCircle } from 'lucide-react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Plus, Search, Receipt, AlertCircle, History, CreditCard } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
 import useDebounce from '../hooks/useDebounce';
@@ -9,6 +9,9 @@ import PageHeader from '../components/ui/PageHeader';
 import Button from '../components/ui/Button';
 import Card, { CardBody } from '../components/ui/Card';
 import Input from '../components/ui/Input';
+import Select from '../components/ui/Select';
+import Modal from '../components/ui/Modal';
+import Toast from '../components/ui/Toast';
 import EmptyState from '../components/ui/EmptyState';
 import ResponsiveList from '../components/ui/ResponsiveList';
 import Pagination from '../components/ui/Pagination';
@@ -16,11 +19,82 @@ import Badge from '../components/ui/Badge';
 
 export default function Billing() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseInt(searchParams.get('page') || '1', 10);
 
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
+
+  // Receive Payment / Advance Modal State
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [paymentNote, setPaymentNote] = useState('');
+  const [paymentError, setPaymentError] = useState('');
+  const [toastMessage, setToastMessage] = useState(null);
+
+  // Customers Query for the modal
+  const { data: customersResponse } = useQuery({
+    queryKey: ['customers-billing-modal'],
+    queryFn: async () => {
+      const res = await api.get('/customers', { params: { limit: 100 } });
+      return res.data;
+    },
+    enabled: isPaymentModalOpen,
+  });
+
+  const customers = customersResponse?.data || [];
+
+  const recordPaymentMutation = useMutation({
+    mutationFn: async (payload) => {
+      const res = await api.post(`/customers/${selectedCustomerId}/payments`, payload);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer-ledger'] });
+      setIsPaymentModalOpen(false);
+      setSelectedCustomerId('');
+      setPaymentAmount('');
+      setPaymentNote('');
+      setPaymentError('');
+      setToastMessage({
+        type: 'success',
+        message: `Advance / Payment of ${formatCurrency(data?.entry?.amount || Number(paymentAmount))} recorded successfully.`,
+      });
+    },
+    onError: (err) => {
+      setPaymentError(
+        err.response?.data?.message || err.message || 'Failed to record payment'
+      );
+    },
+  });
+
+  const handlePaymentSubmit = (e) => {
+    e.preventDefault();
+    setPaymentError('');
+
+    if (!selectedCustomerId) {
+      setPaymentError('Please select a customer');
+      return;
+    }
+    const amt = parseFloat(paymentAmount);
+    if (isNaN(amt) || amt <= 0) {
+      setPaymentError('Please enter a valid amount greater than 0');
+      return;
+    }
+
+    recordPaymentMutation.mutate({
+      amount: amt,
+      paymentMode,
+      date: paymentDate,
+      note: paymentNote.trim(),
+    });
+  };
 
   // Reset to page 1 on search change
   useEffect(() => {
@@ -57,7 +131,16 @@ export default function Billing() {
     () => [
       {
         header: 'Invoice No',
-        accessor: (inv) => <span className="font-semibold text-primary">{inv.invoiceNo}</span>,
+        accessor: (inv) => (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-semibold text-primary">{inv.invoiceNo}</span>
+            {inv.isHistorical && (
+              <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap">
+                Past Record
+              </span>
+            )}
+          </div>
+        ),
       },
       {
         header: 'Date',
@@ -109,7 +192,14 @@ export default function Billing() {
         <CardBody className="p-3.5 space-y-2.5">
           <div className="flex items-start justify-between gap-2">
             <div>
-              <span className="font-bold text-sm text-primary block">{inv.invoiceNo}</span>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-bold text-sm text-primary block">{inv.invoiceNo}</span>
+                {inv.isHistorical && (
+                  <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                    Past Record
+                  </span>
+                )}
+              </div>
               <span className="text-xs text-muted">{formatDate(inv.date)}</span>
             </div>
             <Badge variant={isSettled ? 'success' : 'danger'} size="sm">
@@ -151,14 +241,34 @@ export default function Billing() {
         title="Billing &amp; Invoices"
         description="Create and manage customer GST sales invoices with stock deduction and ledgers."
         actions={
-          <Button
-            variant="primary"
-            onClick={() => navigate('/billing/new')}
-            className="gap-2 w-full sm:w-auto min-h-[44px]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Invoice</span>
-          </Button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              onClick={() => setIsPaymentModalOpen(true)}
+              className="gap-2 min-h-[44px]"
+              title="Record customer advance deposit or date-wise payment"
+            >
+              <CreditCard className="h-4 w-4 text-emerald-600" />
+              <span>Receive Advance / Payment</span>
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => navigate('/billing/new?mode=past')}
+              className="gap-2 min-h-[44px]"
+              title="Record an old invoice for past customer without deducting inventory stock"
+            >
+              <History className="h-4 w-4 text-amber-600" />
+              <span>Record Past Bill</span>
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => navigate('/billing/new')}
+              className="gap-2 min-h-[44px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Invoice</span>
+            </Button>
+          </div>
         }
       />
 
@@ -230,6 +340,103 @@ export default function Billing() {
             onPageChange={handlePageChange}
           />
         </>
+      )}
+
+      {/* Receive Payment / Advance Modal */}
+      <Modal
+        isOpen={isPaymentModalOpen}
+        onClose={() => setIsPaymentModalOpen(false)}
+        title="Receive Customer Payment / Advance"
+        description="Record a date-wise advance deposit or payment received from a customer."
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handlePaymentSubmit} className="space-y-4">
+          {paymentError && (
+            <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-danger">
+              <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+              <span>{paymentError}</span>
+            </div>
+          )}
+
+          <Select
+            label="Customer"
+            value={selectedCustomerId}
+            onChange={(e) => setSelectedCustomerId(e.target.value)}
+            required
+            placeholder="Select customer..."
+          >
+            {customers.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name} {c.phone ? `(${c.phone})` : ''}
+              </option>
+            ))}
+          </Select>
+
+          <Input
+            label="Amount (₹)"
+            type="number"
+            step="any"
+            min="0.01"
+            placeholder="0.00"
+            value={paymentAmount}
+            onChange={(e) => setPaymentAmount(e.target.value)}
+            required
+          />
+
+          <Select
+            label="Payment Mode"
+            value={paymentMode}
+            onChange={(e) => setPaymentMode(e.target.value)}
+            required
+          >
+            <option value="Cash">Cash</option>
+            <option value="UPI">UPI</option>
+            <option value="Bank Transfer">Bank Transfer</option>
+            <option value="Cheque">Cheque</option>
+          </Select>
+
+          <Input
+            label="Receipt / Advance Date"
+            type="date"
+            value={paymentDate}
+            onChange={(e) => setPaymentDate(e.target.value)}
+            required
+          />
+
+          <Input
+            label="Note / Reference (Optional)"
+            placeholder="e.g. Advance deposit, Cash memo #44"
+            value={paymentNote}
+            onChange={(e) => setPaymentNote(e.target.value)}
+          />
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setIsPaymentModalOpen(false)}
+              disabled={recordPaymentMutation.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={recordPaymentMutation.isPending}
+            >
+              Save Receipt
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Toast */}
+      {toastMessage && (
+        <Toast
+          type={toastMessage.type}
+          message={toastMessage.message}
+          onClose={() => setToastMessage(null)}
+        />
       )}
     </div>
   );

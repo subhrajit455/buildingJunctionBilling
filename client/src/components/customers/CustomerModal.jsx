@@ -45,7 +45,13 @@ export const INDIAN_STATES = [
   'Puducherry',
 ];
 
-export default function CustomerModal({ isOpen, onClose, onCustomerCreated, initialName = '' }) {
+export default function CustomerModal({
+  isOpen,
+  onClose,
+  onCustomerCreated,
+  onSuccess,
+  initialName = '',
+}) {
   const [name, setName] = useState(initialName || '');
   const [state, setState] = useState('Maharashtra');
   const [phone, setPhone] = useState('');
@@ -111,7 +117,10 @@ export default function CustomerModal({ isOpen, onClose, onCustomerCreated, init
       });
 
       if (res.data?.success && res.data?.data) {
-        onCustomerCreated(res.data.data);
+        const callback = onCustomerCreated || onSuccess;
+        if (typeof callback === 'function') {
+          callback(res.data.data);
+        }
         handleClose();
       }
     } catch (err) {

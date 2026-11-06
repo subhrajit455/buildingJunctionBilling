@@ -5,7 +5,7 @@ const saleItemSchema = new mongoose.Schema(
     product: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Product',
-      required: [true, 'Product reference is required'],
+      default: null,
     },
     productName: {
       type: String,
@@ -57,6 +57,30 @@ const saleItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const salePaymentSchema = new mongoose.Schema(
+  {
+    date: {
+      type: Date,
+      default: Date.now,
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: [0.01, 'Payment amount must be greater than 0'],
+    },
+    paymentMode: {
+      type: String,
+      default: 'Cash',
+    },
+    note: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+  },
+  { _id: false }
+);
+
 const customerSnapshotSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },
@@ -75,6 +99,11 @@ const saleSchema = new mongoose.Schema(
       required: [true, 'Invoice number is required'],
       unique: true,
       trim: true,
+    },
+    isHistorical: {
+      type: Boolean,
+      default: false,
+      index: true,
     },
     date: {
       type: Date,
@@ -131,6 +160,10 @@ const saleSchema = new mongoose.Schema(
     paymentMode: {
       type: String,
       default: 'Cash',
+    },
+    payments: {
+      type: [salePaymentSchema],
+      default: [],
     },
     notes: {
       type: String,

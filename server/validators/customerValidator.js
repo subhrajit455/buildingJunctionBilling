@@ -7,6 +7,8 @@ const customerInputSchema = z.object({
   state: z.string().trim().default(''),
   gstin: z.string().trim().default(''),
   openingBalance: z.coerce.number().default(0),
+  openingBalanceDate: z.string().or(z.date()).optional().nullable(),
+  openingBalanceNotes: z.string().trim().default(''),
   isActive: z.boolean().default(true),
 });
 

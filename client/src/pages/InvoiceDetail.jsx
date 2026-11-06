@@ -288,9 +288,16 @@ export default function InvoiceDetail() {
 
           {/* Right Header: Tax Invoice Pill & Invoice Metadata */}
           <div className="text-left sm:text-right flex-shrink-0">
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-sm">
-              <FileText className="h-3.5 w-3.5 text-primary" />
-              <span>TAX INVOICE</span>
+            <div className="flex items-center sm:justify-end gap-1.5 flex-wrap">
+              {sale.isHistorical && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                  Past Record
+                </span>
+              )}
+              <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-sm">
+                <FileText className="h-3.5 w-3.5 text-primary" />
+                <span>TAX INVOICE</span>
+              </div>
             </div>
             <p className="text-xl font-extrabold text-primary mt-2 font-mono tracking-tight">
               {sale.invoiceNo}
@@ -445,6 +452,26 @@ export default function InvoiceDetail() {
               <div className="rounded-lg bg-slate-50 p-3 text-xs text-muted border border-border">
                 <span className="font-bold text-text block mb-1">Invoice Notes:</span>
                 {sale.notes}
+              </div>
+            )}
+
+            {sale.payments && sale.payments.length > 0 && (
+              <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                  Date-wise Payments &amp; Advances:
+                </p>
+                <div className="space-y-1.5 text-xs">
+                  {sale.payments.map((p, idx) => (
+                    <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-200/60 last:border-0">
+                      <div>
+                        <span className="font-semibold text-text">{formatDate(p.date)}</span>
+                        <span className="text-muted ml-1.5">({p.paymentMode})</span>
+                        {p.note && <span className="text-muted block text-[11px]">{p.note}</span>}
+                      </div>
+                      <span className="font-bold text-success tabular-nums">{formatCurrency(p.amount)}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 

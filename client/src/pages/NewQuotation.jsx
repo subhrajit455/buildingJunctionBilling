@@ -1095,6 +1095,11 @@ export default function NewQuotation() {
           isOpen={isCustomerModalOpen}
           initialName={customerModalInitialName}
           onClose={() => setIsCustomerModalOpen(false)}
+          onCustomerCreated={(newCustomer) => {
+            setIsCustomerModalOpen(false);
+            setCustomerId(newCustomer._id);
+            setCustomerSearch(newCustomer.name);
+          }}
           onSuccess={(newCustomer) => {
             setIsCustomerModalOpen(false);
             setCustomerId(newCustomer._id);

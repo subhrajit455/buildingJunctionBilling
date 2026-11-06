@@ -413,4 +413,238 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     const saleDoc = await Sale.findById(sale._id);
     expect(saleDoc).toBeNull();
   });
+
+  it('6. Self-added product with opening stock without GST, billed with custom invoice GST, and customer opening ledger entry', async () => {
+    await Settings.create({
+      businessName: 'Apex Materials',
+      gstin: '27AAAAA0000A1Z5',
+      state: 'Maharashtra',
+    });
+
+    // 1. Create a self-added product with opening stock & no GST specified (default 0)
+    const product = await Product.create({
+      name: 'Custom Quarry Dust',
+      baseUnit: 'ton',
+      gstRate: 0,
+      units: [{ name: 'ton', factor: 1, sellingPrice: 600 }],
+      currentStock: 80,
+      avgCost: 450,
+      lastPurchaseRate: 450,
+      initialStock: 80,
+    });
+
+    expect(product.gstRate).toBe(0);
+    expect(product.currentStock).toBe(80);
+
+    // 2. Create customer with past opening balance & date
+    const customer = await Customer.create({
+      name: 'Heritage Builders',
+      state: 'Maharashtra',
+      openingBalance: 12000,
+      openingBalanceDate: new Date('2024-03-31'),
+      openingBalanceNotes: 'Balance B/F from 2023-24 financial year',
+    });
+
+    // 3. Bill the product choosing 18% GST at invoice creation time
+    const sale = await createSale({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'ton',
+          quantity: 20,
+          rate: 600,
+          gstRate: 18, // GST chosen at invoice time
+        },
+      ],
+      paidAmount: 5000,
+    });
+
+    // Total = 20 * 600 = 12000 + 18% (2160) = 14160
+    // Customer had 12000 opening dues, so 5000 payment satisfies opening dues first via FIFO
+    expect(sale.grandTotal).toBe(14160);
+    expect(sale.paidAmount).toBe(0);
+    expect(sale.dueAmount).toBe(14160);
+
+    // Remaining stock should be 80 - 20 = 60
+    const updatedProd = await Product.findById(product._id);
+    expect(updatedProd.currentStock).toBe(60);
+
+    // 4. Verify Customer Ledger includes the Opening Balance line item and correct running balances
+    const ledger = await getCustomerLedger(customer._id);
+    expect(ledger.entries.length).toBe(3); // Opening Entry + Sale Debit + Payment Credit
+
+    // Opening entry should be present
+    const openingEntry = ledger.entries.find((e) => e.refType === 'opening');
+    expect(openingEntry).toBeTruthy();
+    expect(openingEntry.amount).toBe(12000);
+    expect(openingEntry.type).toBe('debit');
+    expect(openingEntry.narration).toBe('Balance B/F from 2023-24 financial year');
+
+    // Final balance = 12000 (opening) + 14160 (invoice) - 5000 (paid) = 21160
+    expect(ledger.customer.currentBalance).toBe(21160);
+  });
+
+  it('9. Historical past bill records sale on past date without deducting inventory stock, updates ledger, and deleting it does not restore stock', async () => {
+    await Settings.create({
+      businessName: 'Apex Construction Materials',
+      gstin: '27AAAAA0000A1Z5',
+      state: 'Maharashtra',
+    });
+
+    const product = await Product.create({
+      name: 'Red Bricks',
+      baseUnit: 'pcs',
+      gstRate: 5,
+      units: [{ name: 'pcs', factor: 1, sellingPrice: 10 }],
+      currentStock: 50, // Only 50 in stock
+    });
+
+    const customer = await Customer.create({
+      name: 'Old Town Contractor',
+      state: 'Maharashtra',
+      openingBalance: 0,
+    });
+
+    // Attempting to record a historical bill of 500 pcs (even though stock is only 50!)
+    const pastDate = new Date('2023-08-15');
+    const pastSale = await createSale({
+      customerId: customer._id.toString(),
+      invoiceNo: 'HIST-2023-01',
+      date: pastDate,
+      isHistorical: true,
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'pcs',
+          quantity: 500, // exceeds current stock 50!
+          rate: 8,
+          gstRate: 5,
+        },
+      ],
+      paidAmount: 2000,
+      paymentMode: 'Cash',
+      notes: 'Imported old register bill',
+    });
+
+    expect(pastSale.isHistorical).toBe(true);
+    expect(pastSale.invoiceNo).toBe('HIST-2023-01');
+    expect(new Date(pastSale.date).getTime()).toBe(pastDate.getTime());
+    // 500 * 8 = 4000 + 5% GST (200) = 4200
+    expect(pastSale.grandTotal).toBe(4200);
+    expect(pastSale.paidAmount).toBe(2000);
+    expect(pastSale.dueAmount).toBe(2200);
+
+    // CRITICAL: Stock should NOT be deducted! currentStock must still be 50
+    const prodAfterSale = await Product.findById(product._id);
+    expect(prodAfterSale.currentStock).toBe(50);
+
+    // No StockMovement should have been recorded
+    const movements = await StockMovement.find({ refId: 'HIST-2023-01' });
+    expect(movements.length).toBe(0);
+
+    // Customer ledger should have the debit (4200) and credit (2000)
+    const ledger = await getCustomerLedger(customer._id);
+    expect(ledger.entries.length).toBe(2);
+    expect(ledger.customer.currentBalance).toBe(2200);
+
+    // Now delete this historical sale
+    await deleteSale(pastSale._id.toString());
+
+    // Stock should STILL remain 50 (not incremented!)
+    const prodAfterDelete = await Product.findById(product._id);
+    expect(prodAfterDelete.currentStock).toBe(50);
+
+    // Ledger should be empty / balance 0
+    const ledgerAfterDelete = await getCustomerLedger(customer._id);
+    expect(ledgerAfterDelete.entries.length).toBe(0);
+    expect(ledgerAfterDelete.customer.currentBalance).toBe(0);
+  });
+
+  it('10. Historical bill supports self-input product name without adding to inventory and date-wise advances/payments', async () => {
+    await Settings.create({
+      businessName: 'Apex Construction Materials',
+      gstin: '27AAAAA0000A1Z5',
+      state: 'Maharashtra',
+    });
+
+    const initialProductCount = await Product.countDocuments();
+
+    const customer = await Customer.create({
+      name: 'Ramesh Sharma (Old Contractor)',
+      state: 'Maharashtra',
+    });
+
+    // Create a historical invoice with:
+    // 1. Free-text / self-input product name (no productId)
+    // 2. Date-wise payments: an advance received on 05-Jan-2023, and a partial payment on 20-Jan-2023
+    const billDate = new Date('2023-01-10');
+    const advanceDate = new Date('2023-01-05');
+    const paymentDate = new Date('2023-01-20');
+
+    const sale = await createSale({
+      customerId: customer._id.toString(),
+      invoiceNo: 'OLD-REGISTER-55',
+      date: billDate,
+      isHistorical: true,
+      items: [
+        {
+          productName: 'Manual Red Mud Bricks (Old Supply)', // Self-input product name!
+          unit: 'pcs',
+          quantity: 2000,
+          rate: 5,
+          gstRate: 0,
+        },
+      ],
+      payments: [
+        {
+          date: advanceDate,
+          amount: 4000,
+          paymentMode: 'Cash',
+          note: 'Advance received in cash',
+        },
+        {
+          date: paymentDate,
+          amount: 3000,
+          paymentMode: 'UPI',
+          note: 'Part payment via GPay',
+        },
+      ],
+      notes: 'Imported from 2023 cash register book',
+    });
+
+    expect(sale.grandTotal).toBe(10000); // 2000 * 5 = 10000
+    expect(sale.paidAmount).toBe(7000);  // 4000 + 3000
+    expect(sale.dueAmount).toBe(3000);
+    expect(sale.payments.length).toBe(2);
+
+    // CRITICAL REQUIREMENT 1: Ensure NO product was added to inventory!
+    const productCountAfter = await Product.countDocuments();
+    expect(productCountAfter).toBe(initialProductCount);
+
+    // CRITICAL REQUIREMENT 2: Verify ledger has all 3 entries in exact date-wise order!
+    // 1. 2023-01-05: Credit 4000 (Advance) -> running balance: -4000
+    // 2. 2023-01-10: Debit 10000 (Past Bill) -> running balance: +6000
+    // 3. 2023-01-20: Credit 3000 (Part payment) -> running balance: +3000
+    const ledger = await getCustomerLedger(customer._id);
+    expect(ledger.entries.length).toBe(3);
+    expect(ledger.customer.currentBalance).toBe(3000);
+
+    // Note: getCustomerLedger returns newest first
+    const newest = ledger.entries[0];
+    const middle = ledger.entries[1];
+    const oldest = ledger.entries[2];
+
+    expect(new Date(oldest.date).toISOString().split('T')[0]).toBe('2023-01-05');
+    expect(oldest.type).toBe('credit');
+    expect(oldest.amount).toBe(4000);
+
+    expect(new Date(middle.date).toISOString().split('T')[0]).toBe('2023-01-10');
+    expect(middle.type).toBe('debit');
+    expect(middle.amount).toBe(10000);
+
+    expect(new Date(newest.date).toISOString().split('T')[0]).toBe('2023-01-20');
+    expect(newest.type).toBe('credit');
+    expect(newest.amount).toBe(3000);
+  });
 });

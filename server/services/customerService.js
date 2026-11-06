@@ -17,6 +17,8 @@ const createCustomer = async (data) => {
     state: data.state || '',
     gstin: data.gstin ? data.gstin.toUpperCase() : '',
     openingBalance: round(data.openingBalance || 0, 2),
+    openingBalanceDate: data.openingBalanceDate ? new Date(data.openingBalanceDate) : null,
+    openingBalanceNotes: data.openingBalanceNotes || '',
     isActive: data.isActive !== undefined ? data.isActive : true,
   });
 
@@ -37,6 +39,11 @@ const updateCustomer = async (id, data) => {
   if (data.address !== undefined) customer.address = data.address;
   if (data.state !== undefined) customer.state = data.state;
   if (data.gstin !== undefined) customer.gstin = data.gstin.toUpperCase();
+  if (data.openingBalance !== undefined) customer.openingBalance = round(data.openingBalance, 2);
+  if (data.openingBalanceDate !== undefined) {
+    customer.openingBalanceDate = data.openingBalanceDate ? new Date(data.openingBalanceDate) : null;
+  }
+  if (data.openingBalanceNotes !== undefined) customer.openingBalanceNotes = data.openingBalanceNotes;
   if (data.isActive !== undefined) customer.isActive = data.isActive;
 
   await customer.save();
@@ -292,16 +299,34 @@ const getCustomerLedger = async (customerId, { page, limit } = {}) => {
     .lean();
 
   let running = round(customer.openingBalance || 0, 2);
-  const entriesWithRunning = rawEntries.map((entry) => {
+  const entriesWithRunning = [];
+
+  // If customer has an openingBalance, add a visible opening entry row
+  if (customer.openingBalance && customer.openingBalance !== 0) {
+    const isDebit = customer.openingBalance > 0;
+    entriesWithRunning.push({
+      _id: 'opening-balance-entry',
+      date: customer.openingBalanceDate || customer.createdAt,
+      type: isDebit ? 'debit' : 'credit',
+      amount: Math.abs(customer.openingBalance),
+      refType: 'opening',
+      refId: 'OPENING',
+      narration: customer.openingBalanceNotes?.trim() || 'Opening Balance B/F',
+      balanceAfter: customer.openingBalance,
+      isOpeningEntry: true,
+    });
+  }
+
+  rawEntries.forEach((entry) => {
     if (entry.type === 'debit') {
       running = round(running + entry.amount, 2);
     } else {
       running = round(running - entry.amount, 2);
     }
-    return {
+    entriesWithRunning.push({
       ...entry,
       balanceAfter: running,
-    };
+    });
   });
 
   // Return newest first for display in table

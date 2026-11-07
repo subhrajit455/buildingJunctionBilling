@@ -28,6 +28,7 @@ import Toast from '../components/ui/Toast';
 import Pagination from '../components/ui/Pagination';
 import CustomerModal from '../components/customers/CustomerModal';
 import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
+import logoUrl from '../assets/logo.png';
 import {
   TableWrapper,
   TableHead,
@@ -36,6 +37,21 @@ import {
   TableHeader,
   TableCell,
 } from '../components/ui/Table';
+
+const loadLogoBase64 = async (url) => {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+};
 
 export default function Ledgers() {
   const queryClient = useQueryClient();
@@ -138,18 +154,40 @@ export default function Ledgers() {
       const darkColor = [15, 23, 42];     // #0F172A
       const mutedColor = [100, 116, 139]; // #64748B
 
-      // 1. Business Header (Left)
+      // 1. Business Header & Brand Logo (Left)
+      let logoData = null;
+      try {
+        logoData = await loadLogoBase64(logoUrl);
+      } catch {
+        // Fallback without logo
+      }
+
+      const hasLogo = !!logoData;
+      const logoW = 15.5;
+      const logoH = 13;
+      const logoX = 14;
+      const logoY = 13.5;
+      const textX = hasLogo ? logoX + logoW + 3.5 : 14;
+
+      if (hasLogo) {
+        try {
+          doc.addImage(logoData, 'PNG', logoX, logoY, logoW, logoH);
+        } catch {
+          // ignore if addImage fails
+        }
+      }
+
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(15);
+      doc.setFontSize(14);
       doc.setTextColor(...darkColor);
-      doc.text(settings.businessName || 'Sibham Enterprises', 14, 18);
+      doc.text(settings.businessName || 'Sibham Enterprises', textX, 17.5);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8);
       doc.setTextColor(...mutedColor);
-      let y = 23;
+      let y = 21.5;
       if (settings.address) {
-        doc.text(settings.address, 14, y);
+        doc.text(settings.address, textX, y, { maxWidth: 85 });
         y += 4;
       }
       const contactInfo = [
@@ -160,8 +198,8 @@ export default function Ledgers() {
         .filter(Boolean)
         .join('  |  ');
       if (contactInfo) {
-        doc.text(contactInfo, 14, y);
-        y += 5;
+        doc.text(contactInfo, textX, y, { maxWidth: 85 });
+        y += 4.5;
       }
 
       // 2. Statement Title (Right Header)
@@ -172,20 +210,21 @@ export default function Ledgers() {
         partyType === 'supplier'
           ? 'SUPPLIER LEDGER STATEMENT'
           : 'CUSTOMER LEDGER STATEMENT';
-      doc.text(titleText, 196, 18, { align: 'right' });
+      doc.text(titleText, 196, 17.5, { align: 'right' });
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(...mutedColor);
-      doc.text(`Generated: ${formatDate(new Date())}`, 196, 24, { align: 'right' });
+      doc.text(`Generated: ${formatDate(new Date())}`, 196, 23, { align: 'right' });
 
       // Divider line
       doc.setDrawColor(226, 232, 240);
       doc.setLineWidth(0.5);
-      doc.line(14, Math.max(y + 2, 30), 196, Math.max(y + 2, 30));
+      const dividerY = Math.max(y + 2, hasLogo ? logoY + logoH + 4 : 28, 31);
+      doc.line(14, dividerY, 196, dividerY);
 
       // 3. Party & Balance Info Box
-      const boxY = Math.max(y + 6, 34);
+      const boxY = dividerY + 4;
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor(...darkColor);
@@ -197,7 +236,7 @@ export default function Ledgers() {
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
-      doc.text(party.name || 'Account Statement', 14, boxY + 5);
+      doc.text(party.name || 'Account Statement', 14, boxY + 5, { maxWidth: 108 });
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
@@ -211,11 +250,11 @@ export default function Ledgers() {
         .filter(Boolean)
         .join('  |  ');
       if (metaParts) {
-        doc.text(metaParts, 14, partyMetaY);
+        doc.text(metaParts, 14, partyMetaY, { maxWidth: 108 });
         partyMetaY += 4;
       }
       if (party.address) {
-        doc.text(party.address, 14, partyMetaY);
+        doc.text(party.address, 14, partyMetaY, { maxWidth: 108 });
         partyMetaY += 4;
       }
 
@@ -319,7 +358,7 @@ export default function Ledgers() {
       if (isWebView()) {
         alert('Could not prepare the file. Please try again.');
       } else {
-        window.print();
+        alert('Could not generate the PDF file. Please try again.');
       }
     } finally {
       setDownloadingPDF(false);
@@ -657,6 +696,40 @@ export default function Ledgers() {
               </Card>
             ) : (
               <Card className="print-area shadow-xs print:border-none print:shadow-none">
+                {/* Print-only brand header with company logo, details & statement title */}
+                <div className="hidden print:flex items-start justify-between border-b border-slate-200 pb-4 mb-4 px-2 pt-2">
+                  <div className="flex items-start gap-3.5">
+                    <div className="h-14 w-14 rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center flex-shrink-0">
+                      <img
+                        src={logoUrl}
+                        alt="Sibham Enterprises Logo"
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                    <div>
+                      <h1 className="text-xl font-bold text-slate-900">
+                        {settings.businessName || 'Sibham Enterprises'}
+                      </h1>
+                      <p className="text-xs text-muted mt-0.5">
+                        {settings.address || 'Government Contractor & General Supplier'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted mt-1">
+                        {settings.phone && <span>Phone: {settings.phone}</span>}
+                        {settings.gstin && <span>• GSTIN: {settings.gstin}</span>}
+                        {settings.state && <span>• State: {settings.state}</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-primary tracking-wider uppercase block">
+                      Supplier Ledger Statement
+                    </span>
+                    <span className="text-xs text-muted mt-1 block">
+                      Generated: {formatDate(new Date())}
+                    </span>
+                  </div>
+                </div>
+
                 <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
                     <h2 className="text-base font-bold text-text">
@@ -1046,6 +1119,40 @@ export default function Ledgers() {
               </Card>
             ) : (
               <Card className="print-area shadow-xs print:border-none print:shadow-none">
+                {/* Print-only brand header with company logo, details & statement title */}
+                <div className="hidden print:flex items-start justify-between border-b border-slate-200 pb-4 mb-4 px-2 pt-2">
+                  <div className="flex items-start gap-3.5">
+                    <div className="h-14 w-14 rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center flex-shrink-0">
+                      <img
+                        src={logoUrl}
+                        alt="Sibham Enterprises Logo"
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                    <div>
+                      <h1 className="text-xl font-bold text-slate-900">
+                        {settings.businessName || 'Sibham Enterprises'}
+                      </h1>
+                      <p className="text-xs text-muted mt-0.5">
+                        {settings.address || 'Government Contractor & General Supplier'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted mt-1">
+                        {settings.phone && <span>Phone: {settings.phone}</span>}
+                        {settings.gstin && <span>• GSTIN: {settings.gstin}</span>}
+                        {settings.state && <span>• State: {settings.state}</span>}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-xs font-bold text-primary tracking-wider uppercase block">
+                      Customer Ledger Statement
+                    </span>
+                    <span className="text-xs text-muted mt-1 block">
+                      Generated: {formatDate(new Date())}
+                    </span>
+                  </div>
+                </div>
+
                 <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
                     <h2 className="text-base font-bold text-text">

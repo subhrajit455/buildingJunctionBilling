@@ -14,10 +14,22 @@ const quotationRoutes = require('./quotationRoutes');
 const settingsRoutes = require('./settingsRoutes');
 const dashboardRoutes = require('./dashboardRoutes');
 const { requireAuth } = require('../middleware/authMiddleware');
+const { getPdf } = require('../utils/pdfTempStore');
 
-// Public endpoints
+// Public endpoints (no auth)
 router.use('/health', healthRoutes);
 router.use('/auth', authRoutes);
+router.get('/downloads/:token', (req, res) => {
+  const { token } = req.params;
+  const pdf = getPdf(token);
+  if (!pdf) {
+    return res.status(404).send('Download link expired or invalid.');
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${pdf.filename}"`);
+  res.setHeader('Content-Length', pdf.buffer.length);
+  return res.end(pdf.buffer);
+});
 
 // Protect all remaining /api routes by default
 router.use(requireAuth);

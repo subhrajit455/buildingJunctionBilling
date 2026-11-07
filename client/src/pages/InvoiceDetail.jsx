@@ -21,7 +21,6 @@ import api from '../lib/api';
 import { formatCurrency, formatDate, numberToWords } from '../utils/format';
 import Button from '../components/ui/Button';
 import Spinner from '../components/ui/Spinner';
-import Badge from '../components/ui/Badge';
 import Modal from '../components/ui/Modal';
 import logoUrl from '../assets/logo.png';
 
@@ -86,7 +85,23 @@ export default function InvoiceDetail() {
     },
   });
 
-  const generatePDFDoc = async () => {
+  const [logoSrc, setLogoSrc] = useState(logoUrl);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch(logoUrl);
+        const blob = await res.blob();
+        const reader = new FileReader();
+        reader.onloadend = () => setLogoSrc(reader.result);
+        reader.readAsDataURL(blob);
+      } catch {
+        /* keep original logoUrl */
+      }
+    })();
+  }, []);
+
+  const buildPdfDoc = async () => {
     if (!sale || !printRef.current) return null;
     await document.fonts?.ready;
     await new Promise((resolve) => setTimeout(resolve, 60));
@@ -107,7 +122,7 @@ export default function InvoiceDetail() {
             }
             img { display: block !important; }
             svg { display: inline-block !important; vertical-align: middle !important; }
-            .inline-flex, .flex { line-height: 1 !important; }
+            .inline-flex, .flex { line-height: 1.25; }
           `;
           doc.head.appendChild(style);
 
@@ -166,77 +181,59 @@ export default function InvoiceDetail() {
     return doc;
   };
 
-  const handlePrint = async () => {
-    if (window.ReactNativeWebView) {
-      try {
-        setDownloadingPDF(true);
-        const doc = await generatePDFDoc();
-        if (doc) {
-          const base64 = doc.output('datauristring').split(',')[1];
-          window.ReactNativeWebView.postMessage(
-            JSON.stringify({
-              type: 'PRINT_PDF',
-              filename: `${sale.invoiceNo || 'Tax-Invoice'}.pdf`,
-              base64,
-            })
-          );
-        }
-      } catch (err) {
-        console.error('Print error in WebView:', err);
-      } finally {
-        setDownloadingPDF(false);
-      }
-    } else {
-      window.print();
-    }
-  };
-
-  const getBase64Image = async (url) => {
-    try {
-      const res = await fetch(url);
-      const blob = await res.blob();
-      return new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(reader.result);
-        reader.readAsDataURL(blob);
-      });
-    } catch {
-      return null;
-    }
-  };
-
-  const [logoSrc, setLogoSrc] = useState(logoUrl);
-
-  useEffect(() => {
-    getBase64Image(logoUrl).then((b64) => {
-      if (b64) setLogoSrc(b64);
-    });
-  }, []);
+  const isWebView =
+    (typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent)) ||
+    (typeof window !== 'undefined' && !!window.ReactNativeWebView);
 
   const handleDownloadPDF = async () => {
     if (!sale || !printRef.current) return;
     try {
       setDownloadingPDF(true);
-      const doc = await generatePDFDoc();
+      const doc = await buildPdfDoc();
       if (!doc) return;
 
-      if (window.ReactNativeWebView) {
+      const rawFileName = `${sale.invoiceNo || 'Tax-Invoice'}.pdf`;
+      const filename = rawFileName.replace(/[\\/:*?"<>|]/g, '-');
+
+      if (isWebView) {
         const base64 = doc.output('datauristring').split(',')[1];
-        window.ReactNativeWebView.postMessage(
-          JSON.stringify({
-            type: 'DOWNLOAD_PDF',
-            filename: `${sale.invoiceNo || 'Tax-Invoice'}.pdf`,
-            base64,
-          })
-        );
-      } else {
-        doc.save(`${sale.invoiceNo || 'Tax-Invoice'}.pdf`);
+        const res = await api.post('/sales/pdf-temp', {
+          filename,
+          base64,
+        });
+        const token = res.data?.token || res.data?.data?.token;
+        if (token) {
+          const rawBase =
+            import.meta.env.VITE_API_URL ||
+            import.meta.env.VITE_API_BASE_URL ||
+            api.defaults.baseURL ||
+            '/api';
+          const cleanBase = rawBase.replace(/\/+$/, '');
+          window.location.href = `${cleanBase}/downloads/${token}`;
+          return;
+        }
+
+        if (isWebView) {
+          alert('Download link could not be created. Please try again.');
+          return;
+        }
       }
+
+      doc.save(filename);
     } catch (err) {
       console.error('PDF generation error:', err);
-      window.print();
+      if (isWebView) alert('Could not prepare the invoice. Please try again.');
+      else window.print();
     } finally {
       setDownloadingPDF(false);
+    }
+  };
+
+  const handlePrint = () => {
+    if (isWebView) {
+      handleDownloadPDF();
+    } else {
+      window.print();
     }
   };
 

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,7 +16,7 @@ import {
   CreditCard,
   ShieldCheck,
 } from 'lucide-react';
-import html2canvas from 'html2canvas';
+import html2canvas from 'html2canvas-pro';
 import api from '../lib/api';
 import { formatCurrency, formatDate, numberToWords } from '../utils/format';
 import Button from '../components/ui/Button';
@@ -104,53 +104,86 @@ export default function InvoiceDetail() {
     }
   };
 
+  const [logoSrc, setLogoSrc] = useState(logoUrl);
+
+  useEffect(() => {
+    getBase64Image(logoUrl).then((b64) => {
+      if (b64) setLogoSrc(b64);
+    });
+  }, []);
+
   const handleDownloadPDF = async () => {
     if (!sale || !printRef.current) return;
-
     try {
       setDownloadingPDF(true);
 
-      // Render ONLY the invoice canvas (never includes sidebar, logout button, or app header)
-      const element = printRef.current;
       const [canvas, { jsPDF }] = await Promise.all([
-        html2canvas(element, {
+        html2canvas(printRef.current, {
           scale: 2,
           useCORS: true,
           logging: false,
           backgroundColor: '#ffffff',
+          windowWidth: 794,
+          onclone: (doc, el) => {
+            const style = doc.createElement('style');
+            style.textContent = `
+              * { letter-spacing: normal !important; font-variant-numeric: normal !important; }
+              img { display: block; }
+              .inline-flex, .flex { line-height: 1.25; }
+            `;
+            doc.head.appendChild(style);
+
+            if (el.parentElement) el.parentElement.style.overflow = 'visible';
+            Object.assign(el.style, {
+              width: '794px',
+              minWidth: '794px',
+              maxWidth: '794px',
+              margin: '0',
+              padding: '32px',
+              boxSizing: 'border-box',
+              borderRadius: '0',
+              border: 'none',
+              boxShadow: 'none',
+            });
+          },
         }),
         import('jspdf'),
       ]);
 
-      const imgData = canvas.toDataURL('image/png');
-      const doc = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4',
-      });
-
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const pageHeight = doc.internal.pageSize.getHeight();
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       const margin = 8;
-      const printableWidth = pageWidth - margin * 2;
-      const printableHeight = pageHeight - margin * 2;
-      const imgHeight = (canvas.height * printableWidth) / canvas.width;
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const printW = pageW - margin * 2;
+      const printH = pageH - margin * 2;
 
-      if (imgHeight <= printableHeight) {
-        doc.addImage(imgData, 'PNG', margin, margin, printableWidth, imgHeight);
-      } else {
-        let heightLeft = imgHeight;
-        let position = margin;
+      // Slice the canvas per page so nothing bleeds into the margins
+      const pxPerMm = canvas.width / printW;
+      const pageHpx = Math.floor(printH * pxPerMm);
+      let y = 0,
+        page = 0;
 
-        doc.addImage(imgData, 'PNG', margin, position, printableWidth, imgHeight);
-        heightLeft -= printableHeight;
+      while (y < canvas.height) {
+        const sliceH = Math.min(pageHpx, canvas.height - y);
+        const slice = document.createElement('canvas');
+        slice.width = canvas.width;
+        slice.height = sliceH;
+        const ctx = slice.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, slice.width, slice.height);
+        ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
 
-        while (heightLeft > 0) {
-          position = heightLeft - imgHeight + margin;
-          doc.addPage();
-          doc.addImage(imgData, 'PNG', margin, position, printableWidth, imgHeight);
-          heightLeft -= printableHeight;
-        }
+        if (page > 0) doc.addPage();
+        doc.addImage(
+          slice.toDataURL('image/jpeg', 0.95),
+          'JPEG',
+          margin,
+          margin,
+          printW,
+          sliceH / pxPerMm
+        );
+        y += sliceH;
+        page++;
       }
 
       doc.save(`${sale.invoiceNo || 'Tax-Invoice'}.pdf`);
@@ -237,20 +270,22 @@ export default function InvoiceDetail() {
       </div>
 
       {/* Invoice Document Canvas: horizontal scroll container on mobile so document is never squashed */}
-      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1">
+      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1 print:overflow-visible print:mx-0 print:px-0">
         <div
           ref={printRef}
-          className="min-w-[680px] sm:min-w-0 rounded-xl border border-border bg-surface p-6 sm:p-10 shadow-md space-y-7 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0"
+          id="invoice-print"
+          className="min-w-[760px] rounded-xl border border-border bg-surface p-6 sm:p-10 shadow-md space-y-7 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0 print:w-full print:space-y-6"
         >
         {/* Top Header: Brand Logo + Business Info + Tax Invoice Badge */}
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-6 border-b border-border pb-6">
+        <div className="flex items-start justify-between gap-6 border-b border-border pb-6">
           <div className="flex items-start gap-4">
             {/* Logo */}
             <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-white p-2 border border-slate-200/80 shadow-sm flex-shrink-0">
               <img
-                src={logoUrl}
+                src={logoSrc || logoUrl}
                 alt="Sibham Enterprises Logo"
-                className="h-full w-full object-contain"
+                style={{ width: 64, height: 64, objectFit: 'contain' }}
+                className="block"
               />
             </div>
             <div>
@@ -287,26 +322,26 @@ export default function InvoiceDetail() {
           </div>
 
           {/* Right Header: Tax Invoice Pill & Invoice Metadata */}
-          <div className="text-left sm:text-right flex-shrink-0">
-            <div className="flex items-center sm:justify-end gap-1.5 flex-wrap">
+          <div className="text-right flex-shrink-0 flex flex-col items-end">
+            <div className="flex items-center justify-end">
               {sale.isHistorical && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center rounded-md bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-0.5 text-[11px] font-bold uppercase mr-2.5 flex-shrink-0 whitespace-nowrap">
                   Past Record
                 </span>
               )}
-              <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-sm">
-                <FileText className="h-3.5 w-3.5 text-primary" />
+              <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1 text-xs font-bold uppercase text-white shadow-sm flex-shrink-0 whitespace-nowrap">
+                <FileText className="h-3.5 w-3.5 text-primary flex-shrink-0" />
                 <span>TAX INVOICE</span>
               </div>
             </div>
-            <p className="text-xl font-extrabold text-primary mt-2 font-mono tracking-tight">
+            <p className="text-xl font-extrabold text-primary mt-2 font-mono tracking-tight text-right">
               {sale.invoiceNo}
             </p>
-            <div className="flex sm:justify-end items-center gap-1.5 text-xs text-muted mt-1">
+            <div className="flex justify-end items-center gap-1.5 text-xs text-muted mt-1">
               <Calendar className="h-3.5 w-3.5 text-slate-400" />
               <span>Date: <strong>{formatDate(sale.date)}</strong></span>
             </div>
-            <div className="mt-2 sm:flex sm:justify-end">
+            <div className="mt-2 flex justify-end">
               {isPaid ? (
                 <Badge variant="success" className="gap-1 font-bold text-xs px-2.5 py-0.5 shadow-sm">
                   <CheckCircle2 className="h-3.5 w-3.5" />
@@ -328,7 +363,7 @@ export default function InvoiceDetail() {
         </div>
 
         {/* Bill To & Dispatch Details Box */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl bg-slate-50/80 p-4 border border-border">
+        <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50/80 p-4 border border-border">
           {/* Bill To Customer */}
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-1.5 flex items-center gap-1">
@@ -358,7 +393,7 @@ export default function InvoiceDetail() {
           </div>
 
           {/* Supply & Meta */}
-          <div className="sm:border-l sm:border-slate-200/80 sm:pl-4 space-y-1.5 text-xs text-muted">
+          <div className="border-l border-slate-200/80 pl-4 space-y-1.5 text-xs text-muted">
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-1.5">
               Invoice &amp; Supply Details
             </p>
@@ -436,7 +471,7 @@ export default function InvoiceDetail() {
         </div>
 
         {/* Summary Footer */}
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 pt-2 border-t border-border">
+        <div className="grid grid-cols-2 gap-6 pt-2 border-t border-border avoid-break">
           {/* Left Column: Words, Terms, Notes */}
           <div className="space-y-4">
             <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200">
@@ -475,7 +510,7 @@ export default function InvoiceDetail() {
               </div>
             )}
 
-            <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-3 text-[11px] text-muted space-y-1">
+            <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-3 text-[11px] text-muted space-y-1 avoid-break">
               <div className="flex items-center gap-1 font-semibold text-slate-700">
                 <ShieldCheck className="h-3.5 w-3.5 text-primary" />
                 <span>Terms &amp; Conditions</span>
@@ -565,7 +600,7 @@ export default function InvoiceDetail() {
         </div>
 
         {/* Footer Signature Block */}
-        <div className="pt-8 flex justify-between items-end border-t border-border">
+        <div className="pt-8 flex justify-between items-end border-t border-border avoid-break">
           <div className="text-[11px] text-muted italic">
             This is a computer generated invoice and does not require a physical seal if authorized digitally.
           </div>

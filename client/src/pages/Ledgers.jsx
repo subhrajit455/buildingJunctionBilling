@@ -656,7 +656,7 @@ export default function Ledgers() {
                 </CardBody>
               </Card>
             ) : (
-              <Card className="shadow-xs print:border-none print:shadow-none">
+              <Card className="print-area shadow-xs print:border-none print:shadow-none">
                 <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
                     <h2 className="text-base font-bold text-text">
@@ -690,31 +690,19 @@ export default function Ledgers() {
                     </div>
 
                     <div className="flex items-center gap-2 print:hidden">
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          if (isWebView()) {
-                            handleDownloadPDF({
-                              partyType: 'supplier',
-                              party: activeSupplier,
-                              entries:
-                                supplierLedgerData?.data?.entries ||
-                                supplierLedgerData?.entries ||
-                                [],
-                              closingBalance: Number(activeSupplier.currentBalance || 0),
-                            });
-                          } else {
-                            handlePrint();
-                          }
-                        }}
-                        className="gap-1.5 min-h-[44px]"
-                        title="Print statement"
-                      >
-                        <Printer className="h-4 w-4" />
-                        <span className="hidden sm:inline">Print</span>
-                      </Button>
+                      {!isWebView() && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={handlePrint}
+                          className="gap-1.5 min-h-[44px]"
+                          title="Print statement"
+                        >
+                          <Printer className="h-4 w-4" />
+                          <span className="hidden sm:inline">Print</span>
+                        </Button>
+                      )}
 
                       <Button
                         type="button"
@@ -1057,7 +1045,7 @@ export default function Ledgers() {
                 </CardBody>
               </Card>
             ) : (
-              <Card className="shadow-xs print:border-none print:shadow-none">
+              <Card className="print-area shadow-xs print:border-none print:shadow-none">
                 <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div>
                     <h2 className="text-base font-bold text-text">
@@ -1103,31 +1091,19 @@ export default function Ledgers() {
                         </div>
 
                         <div className="flex items-center gap-2 print:hidden">
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => {
-                              if (isWebView()) {
-                                handleDownloadPDF({
-                                  partyType: 'customer',
-                                  party: activeCustomer,
-                                  entries:
-                                    customerLedgerData?.data?.entries ||
-                                    customerLedgerData?.entries ||
-                                    [],
-                                  closingBalance: Number(displayedBal || 0),
-                                });
-                              } else {
-                                handlePrint();
-                              }
-                            }}
-                            className="gap-1.5 min-h-[44px]"
-                            title="Print statement"
-                          >
-                            <Printer className="h-4 w-4" />
-                            <span className="hidden sm:inline">Print</span>
-                          </Button>
+                          {!isWebView() && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={handlePrint}
+                              className="gap-1.5 min-h-[44px]"
+                              title="Print statement"
+                            >
+                              <Printer className="h-4 w-4" />
+                              <span className="hidden sm:inline">Print</span>
+                            </Button>
+                          )}
 
                           <Button
                             type="button"

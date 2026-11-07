@@ -168,8 +168,8 @@ export default function PurchaseDetail() {
       )}
 
       {/* Printable Purchase Voucher Card: horizontal scroll container on mobile so document is never squashed */}
-      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1">
-        <Card className="min-w-[640px] sm:min-w-0 shadow-sm print:border-none print:shadow-none print:min-w-0">
+      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1 print:overflow-visible print:mx-0 print:px-0">
+        <Card className="print-area min-w-[640px] sm:min-w-0 shadow-sm print:border-none print:shadow-none print:min-w-0">
           <CardBody className="p-6 sm:p-8 space-y-8">
           {/* Document Header */}
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-border pb-6 gap-4">

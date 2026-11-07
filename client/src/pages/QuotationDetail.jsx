@@ -444,15 +444,17 @@ export default function QuotationDetail() {
         </Button>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto [&>button]:flex-1 [&>button]:sm:flex-none">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handlePrint}
-            className="gap-1.5 shadow-sm min-h-[44px]"
-          >
-            <Printer className="h-4 w-4" />
-            <span>Print</span>
-          </Button>
+          {!isWebView() && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handlePrint}
+              className="gap-1.5 shadow-sm min-h-[44px]"
+            >
+              <Printer className="h-4 w-4" />
+              <span>Print</span>
+            </Button>
+          )}
 
           <Button
             variant="secondary"
@@ -578,10 +580,10 @@ export default function QuotationDetail() {
       )}
 
       {/* Main Quotation Document Container: horizontal scroll container on mobile so document is never squashed */}
-      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1">
+      <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1 print:overflow-visible print:mx-0 print:px-0">
         <div
           ref={printRef}
-          className="min-w-[680px] sm:min-w-0 rounded-xl border border-border bg-surface p-6 sm:p-10 shadow-sm space-y-8 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0"
+          className="print-area min-w-[680px] sm:min-w-0 rounded-xl border border-border bg-surface p-6 sm:p-10 shadow-sm space-y-8 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0"
         >
         {/* Document Header */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 border-b border-border pb-6">

@@ -47,8 +47,10 @@ body {
 @media print {
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body * { visibility: hidden; }
-  #invoice-print, #invoice-print * { visibility: visible; }
-  #invoice-print {
+  #invoice-print, #invoice-print *,
+  .print-area, .print-area * { visibility: visible; }
+  #invoice-print,
+  .print-area {
     position: absolute;
     left: 0;
     top: 0;

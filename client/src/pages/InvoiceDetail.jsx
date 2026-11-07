@@ -19,6 +19,7 @@ import {
 import html2canvas from 'html2canvas-pro';
 import api from '../lib/api';
 import { formatCurrency, formatDate, numberToWords } from '../utils/format';
+import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
 import Button from '../components/ui/Button';
 import Spinner from '../components/ui/Spinner';
 import Modal from '../components/ui/Modal';
@@ -143,7 +144,7 @@ export default function InvoiceDetail() {
       import('jspdf'),
     ]);
 
-    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
     const margin = 8;
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
@@ -167,7 +168,7 @@ export default function InvoiceDetail() {
 
       if (page > 0) doc.addPage();
       doc.addImage(
-        slice.toDataURL('image/jpeg', 0.95),
+        slice.toDataURL('image/jpeg', 0.82),
         'JPEG',
         margin,
         margin,
@@ -181,10 +182,6 @@ export default function InvoiceDetail() {
     return doc;
   };
 
-  const isWebView =
-    (typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent)) ||
-    (typeof window !== 'undefined' && !!window.ReactNativeWebView);
-
   const handleDownloadPDF = async () => {
     if (!sale || !printRef.current) return;
     try {
@@ -193,36 +190,10 @@ export default function InvoiceDetail() {
       if (!doc) return;
 
       const rawFileName = `${sale.invoiceNo || 'Tax-Invoice'}.pdf`;
-      const filename = rawFileName.replace(/[\\/:*?"<>|]/g, '-');
-
-      if (isWebView) {
-        const base64 = doc.output('datauristring').split(',')[1];
-        const res = await api.post('/sales/pdf-temp', {
-          filename,
-          base64,
-        });
-        const token = res.data?.token || res.data?.data?.token;
-        if (token) {
-          const rawBase =
-            import.meta.env.VITE_API_URL ||
-            import.meta.env.VITE_API_BASE_URL ||
-            api.defaults.baseURL ||
-            '/api';
-          const cleanBase = rawBase.replace(/\/+$/, '');
-          window.location.href = `${cleanBase}/downloads/${token}`;
-          return;
-        }
-
-        if (isWebView) {
-          alert('Download link could not be created. Please try again.');
-          return;
-        }
-      }
-
-      doc.save(filename);
+      await savePdf(doc, rawFileName);
     } catch (err) {
       console.error('PDF generation error:', err);
-      if (isWebView) alert('Could not prepare the invoice. Please try again.');
+      if (isWebView()) alert('Could not prepare the file. Please try again.');
       else window.print();
     } finally {
       setDownloadingPDF(false);
@@ -230,11 +201,7 @@ export default function InvoiceDetail() {
   };
 
   const handlePrint = () => {
-    if (isWebView) {
-      handleDownloadPDF();
-    } else {
-      window.print();
-    }
+    window.print();
   };
 
   if (saleLoading) {
@@ -276,15 +243,17 @@ export default function InvoiceDetail() {
         </Button>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto [&>button]:flex-1 [&>button]:sm:flex-none">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handlePrint}
-            className="gap-2 shadow-sm min-h-[44px]"
-          >
-            <Printer className="h-4 w-4" />
-            <span>Print Invoice</span>
-          </Button>
+          {!isWebView() && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handlePrint}
+              className="gap-2 shadow-sm min-h-[44px]"
+            >
+              <Printer className="h-4 w-4" />
+              <span>Print Invoice</span>
+            </Button>
+          )}
           <Button
             variant="primary"
             size="sm"

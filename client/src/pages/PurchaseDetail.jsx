@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
+import { isWebView } from '../utils/pdfDownload';
 import Card, { CardBody, CardHeader } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
@@ -123,15 +124,17 @@ export default function PurchaseDetail() {
         </Button>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto [&>button]:flex-1 [&>button]:sm:flex-none">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => window.print()}
-            className="gap-1.5 min-h-[44px]"
-          >
-            <Printer className="h-4 w-4" />
-            <span>Print Invoice</span>
-          </Button>
+          {!isWebView() && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => window.print()}
+              className="gap-1.5 min-h-[44px]"
+            >
+              <Printer className="h-4 w-4" />
+              <span>Print Invoice</span>
+            </Button>
+          )}
 
           {!isCancelled && (
             <Button

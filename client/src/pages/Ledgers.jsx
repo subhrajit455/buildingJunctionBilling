@@ -27,6 +27,7 @@ import Modal from '../components/ui/Modal';
 import Toast from '../components/ui/Toast';
 import Pagination from '../components/ui/Pagination';
 import CustomerModal from '../components/customers/CustomerModal';
+import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
 import {
   TableWrapper,
   TableHead,
@@ -311,10 +312,15 @@ export default function Ledgers() {
 
       const safeName = (party.name || 'Party').replace(/[^a-zA-Z0-9_-]/g, '_');
       const safeDate = new Date().toISOString().split('T')[0];
-      doc.save(`${safeName}-${partyType}-Ledger-${safeDate}.pdf`);
+      const filename = safePdfName(`${safeName}-${partyType}-Ledger-${safeDate}.pdf`);
+      await savePdf(doc, filename);
     } catch (err) {
       console.error('Ledger PDF export error:', err);
-      window.print();
+      if (isWebView()) {
+        alert('Could not prepare the file. Please try again.');
+      } else {
+        window.print();
+      }
     } finally {
       setDownloadingPDF(false);
     }
@@ -688,7 +694,21 @@ export default function Ledgers() {
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={handlePrint}
+                        onClick={() => {
+                          if (isWebView()) {
+                            handleDownloadPDF({
+                              partyType: 'supplier',
+                              party: activeSupplier,
+                              entries:
+                                supplierLedgerData?.data?.entries ||
+                                supplierLedgerData?.entries ||
+                                [],
+                              closingBalance: Number(activeSupplier.currentBalance || 0),
+                            });
+                          } else {
+                            handlePrint();
+                          }
+                        }}
                         className="gap-1.5 min-h-[44px]"
                         title="Print statement"
                       >
@@ -1087,7 +1107,21 @@ export default function Ledgers() {
                             type="button"
                             variant="secondary"
                             size="sm"
-                            onClick={handlePrint}
+                            onClick={() => {
+                              if (isWebView()) {
+                                handleDownloadPDF({
+                                  partyType: 'customer',
+                                  party: activeCustomer,
+                                  entries:
+                                    customerLedgerData?.data?.entries ||
+                                    customerLedgerData?.entries ||
+                                    [],
+                                  closingBalance: Number(displayedBal || 0),
+                                });
+                              } else {
+                                handlePrint();
+                              }
+                            }}
                             className="gap-1.5 min-h-[44px]"
                             title="Print statement"
                           >

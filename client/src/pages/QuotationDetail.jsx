@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate, numberToWords } from '../utils/format';
+import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
@@ -108,7 +109,11 @@ export default function QuotationDetail() {
   });
 
   const handlePrint = () => {
-    window.print();
+    if (isWebView()) {
+      handleDownloadPDF();
+    } else {
+      window.print();
+    }
   };
 
   const handleDownloadPDF = async () => {
@@ -368,10 +373,15 @@ export default function QuotationDetail() {
       doc.setFont('helvetica', 'normal');
       doc.text('Authorized Signatory', 196, sumY + 32, { align: 'right' });
 
-      doc.save(`${quotation.quotationNo || 'Quotation'}.pdf`);
+      const filename = safePdfName(`${quotation.quotationNo || 'Quotation'}.pdf`);
+      await savePdf(doc, filename);
     } catch (err) {
       console.error('PDF generation error:', err);
-      window.print();
+      if (isWebView()) {
+        alert('Could not prepare the file. Please try again.');
+      } else {
+        window.print();
+      }
     } finally {
       setDownloadingPDF(false);
     }

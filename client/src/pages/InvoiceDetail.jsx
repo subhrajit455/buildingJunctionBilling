@@ -86,8 +86,109 @@ export default function InvoiceDetail() {
     },
   });
 
-  const handlePrint = () => {
-    window.print();
+  const generatePDFDoc = async () => {
+    if (!sale || !printRef.current) return null;
+    await document.fonts?.ready;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const [canvas, { jsPDF }] = await Promise.all([
+      html2canvas(printRef.current, {
+        scale: 2,
+        useCORS: true,
+        logging: false,
+        backgroundColor: '#ffffff',
+        windowWidth: 794,
+        onclone: (doc, el) => {
+          const style = doc.createElement('style');
+          style.textContent = `
+            * {
+              letter-spacing: normal !important;
+              font-variant-numeric: normal !important;
+            }
+            img { display: block !important; }
+            svg { display: inline-block !important; vertical-align: middle !important; }
+            .inline-flex, .flex { line-height: 1 !important; }
+          `;
+          doc.head.appendChild(style);
+
+          if (el.parentElement) el.parentElement.style.overflow = 'visible';
+          Object.assign(el.style, {
+            width: '794px',
+            minWidth: '794px',
+            maxWidth: '794px',
+            margin: '0',
+            padding: '32px',
+            boxSizing: 'border-box',
+            borderRadius: '0',
+            border: 'none',
+            boxShadow: 'none',
+          });
+        },
+      }),
+      import('jspdf'),
+    ]);
+
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const margin = 8;
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const printW = pageW - margin * 2;
+    const printH = pageH - margin * 2;
+
+    const pxPerMm = canvas.width / printW;
+    const pageHpx = Math.floor(printH * pxPerMm);
+    let y = 0,
+      page = 0;
+
+    while (y < canvas.height) {
+      const sliceH = Math.min(pageHpx, canvas.height - y);
+      const slice = document.createElement('canvas');
+      slice.width = canvas.width;
+      slice.height = sliceH;
+      const ctx = slice.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, slice.width, slice.height);
+      ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+
+      if (page > 0) doc.addPage();
+      doc.addImage(
+        slice.toDataURL('image/jpeg', 0.95),
+        'JPEG',
+        margin,
+        margin,
+        printW,
+        sliceH / pxPerMm
+      );
+      y += sliceH;
+      page++;
+    }
+
+    return doc;
+  };
+
+  const handlePrint = async () => {
+    if (window.ReactNativeWebView) {
+      try {
+        setDownloadingPDF(true);
+        const doc = await generatePDFDoc();
+        if (doc) {
+          const base64 = doc.output('datauristring').split(',')[1];
+          window.ReactNativeWebView.postMessage(
+            JSON.stringify({
+              type: 'PRINT_PDF',
+              filename: `${sale.invoiceNo || 'Tax-Invoice'}.pdf`,
+              base64,
+            })
+          );
+        }
+      } catch (err) {
+        console.error('Print error in WebView:', err);
+      } finally {
+        setDownloadingPDF(false);
+      }
+    } else {
+      window.print();
+    }
   };
 
   const getBase64Image = async (url) => {
@@ -116,77 +217,21 @@ export default function InvoiceDetail() {
     if (!sale || !printRef.current) return;
     try {
       setDownloadingPDF(true);
+      const doc = await generatePDFDoc();
+      if (!doc) return;
 
-      const [canvas, { jsPDF }] = await Promise.all([
-        html2canvas(printRef.current, {
-          scale: 2,
-          useCORS: true,
-          logging: false,
-          backgroundColor: '#ffffff',
-          windowWidth: 794,
-          onclone: (doc, el) => {
-            const style = doc.createElement('style');
-            style.textContent = `
-              * { letter-spacing: normal !important; font-variant-numeric: normal !important; }
-              img { display: block; }
-              .inline-flex, .flex { line-height: 1.25; }
-            `;
-            doc.head.appendChild(style);
-
-            if (el.parentElement) el.parentElement.style.overflow = 'visible';
-            Object.assign(el.style, {
-              width: '794px',
-              minWidth: '794px',
-              maxWidth: '794px',
-              margin: '0',
-              padding: '32px',
-              boxSizing: 'border-box',
-              borderRadius: '0',
-              border: 'none',
-              boxShadow: 'none',
-            });
-          },
-        }),
-        import('jspdf'),
-      ]);
-
-      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const margin = 8;
-      const pageW = doc.internal.pageSize.getWidth();
-      const pageH = doc.internal.pageSize.getHeight();
-      const printW = pageW - margin * 2;
-      const printH = pageH - margin * 2;
-
-      // Slice the canvas per page so nothing bleeds into the margins
-      const pxPerMm = canvas.width / printW;
-      const pageHpx = Math.floor(printH * pxPerMm);
-      let y = 0,
-        page = 0;
-
-      while (y < canvas.height) {
-        const sliceH = Math.min(pageHpx, canvas.height - y);
-        const slice = document.createElement('canvas');
-        slice.width = canvas.width;
-        slice.height = sliceH;
-        const ctx = slice.getContext('2d');
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, slice.width, slice.height);
-        ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
-
-        if (page > 0) doc.addPage();
-        doc.addImage(
-          slice.toDataURL('image/jpeg', 0.95),
-          'JPEG',
-          margin,
-          margin,
-          printW,
-          sliceH / pxPerMm
+      if (window.ReactNativeWebView) {
+        const base64 = doc.output('datauristring').split(',')[1];
+        window.ReactNativeWebView.postMessage(
+          JSON.stringify({
+            type: 'DOWNLOAD_PDF',
+            filename: `${sale.invoiceNo || 'Tax-Invoice'}.pdf`,
+            base64,
+          })
         );
-        y += sliceH;
-        page++;
+      } else {
+        doc.save(`${sale.invoiceNo || 'Tax-Invoice'}.pdf`);
       }
-
-      doc.save(`${sale.invoiceNo || 'Tax-Invoice'}.pdf`);
     } catch (err) {
       console.error('PDF generation error:', err);
       window.print();
@@ -310,10 +355,7 @@ export default function InvoiceDetail() {
                 )}
                 {settings.gstin && (
                   <span>
-                    GSTIN:{' '}
-                    <strong className="font-mono bg-slate-100 text-slate-800 px-1.5 py-0.5 rounded text-[11px]">
-                      {settings.gstin}
-                    </strong>
+                    GSTIN: <strong className="font-mono text-slate-800 font-bold">{settings.gstin}</strong>
                   </span>
                 )}
                 {settings.state && <span>State: <strong>{settings.state}</strong></span>}
@@ -325,13 +367,13 @@ export default function InvoiceDetail() {
           <div className="text-right flex-shrink-0 flex flex-col items-end">
             <div className="flex items-center justify-end">
               {sale.isHistorical && (
-                <span className="inline-flex items-center rounded-md bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-0.5 text-[11px] font-bold uppercase mr-2.5 flex-shrink-0 whitespace-nowrap">
+                <span className="inline-flex items-center justify-center rounded-md bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1 text-xs font-bold uppercase mr-2.5 flex-shrink-0 whitespace-nowrap leading-none">
                   Past Record
                 </span>
               )}
-              <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1 text-xs font-bold uppercase text-white shadow-sm flex-shrink-0 whitespace-nowrap">
+              <div className="inline-flex items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-bold uppercase text-white shadow-sm flex-shrink-0 whitespace-nowrap leading-none">
                 <FileText className="h-3.5 w-3.5 text-primary flex-shrink-0" />
-                <span>TAX INVOICE</span>
+                <span className="leading-none">TAX INVOICE</span>
               </div>
             </div>
             <p className="text-xl font-extrabold text-primary mt-2 font-mono tracking-tight text-right">
@@ -343,20 +385,20 @@ export default function InvoiceDetail() {
             </div>
             <div className="mt-2 flex justify-end">
               {isPaid ? (
-                <Badge variant="success" className="gap-1 font-bold text-xs px-2.5 py-0.5 shadow-sm">
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>PAID</span>
-                </Badge>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-xs font-bold shadow-sm leading-none">
+                  <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" />
+                  <span className="leading-none">PAID</span>
+                </span>
               ) : isPartial ? (
-                <Badge variant="warning" className="gap-1 font-bold text-xs px-2.5 py-0.5 shadow-sm">
-                  <Clock className="h-3.5 w-3.5" />
-                  <span>PARTIALLY PAID</span>
-                </Badge>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1 text-xs font-bold shadow-sm leading-none">
+                  <Clock className="h-3.5 w-3.5 flex-shrink-0" />
+                  <span className="leading-none">PARTIALLY PAID</span>
+                </span>
               ) : (
-                <Badge variant="danger" className="gap-1 font-bold text-xs px-2.5 py-0.5 shadow-sm">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  <span>UNPAID</span>
-                </Badge>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-3 py-1 text-xs font-bold shadow-sm leading-none">
+                  <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
+                  <span className="leading-none">UNPAID</span>
+                </span>
               )}
             </div>
           </div>
@@ -384,7 +426,7 @@ export default function InvoiceDetail() {
               {sale.customerSnapshot?.gstin && (
                 <span>
                   GSTIN:{' '}
-                  <strong className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                  <strong className="font-mono text-slate-800 font-bold">
                     {sale.customerSnapshot.gstin}
                   </strong>
                 </span>

@@ -31,7 +31,6 @@ body {
 .text-\[10px\],
 .text-\[11px\] {
   font-size: 12px !important;
-  line-height: 1.25rem !important;
 }
 
 /* Safe area utility classes for mobile */

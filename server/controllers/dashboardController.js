@@ -60,7 +60,7 @@ const getDashboardStats = async (req, res, next) => {
         },
       ]),
       LedgerEntry.aggregate([
-        { $match: { partyType: 'supplier', refType: { $ne: 'purchase_cancel' } } },
+        { $match: { partyType: 'supplier' } },
         {
           $group: {
             _id: '$partyId',
@@ -146,7 +146,7 @@ const getDashboardStats = async (req, res, next) => {
         totalPurchases: purchasesCount,
         totalPurchaseSpend: round(purchasesAgg.totalPurchaseSpend || 0, 2),
         totalPurchasePaid: round(totalSupplierPaymentsMade, 2),
-        totalPurchaseDue: round(totalSupplierDue, 2),
+        totalPurchaseDue: round(purchasesAgg.totalPurchaseDue || 0, 2),
         totalSupplierAdvance: round(totalSupplierAdvance, 2),
         totalProducts: products.length,
         lowStockCount,

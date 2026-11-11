@@ -453,4 +453,85 @@ describe('Purchase & Ledger Backend (Replica Set Transactions)', () => {
     expect(entry.type).toBe('debit');
     expect(entry.amount).toBe(3000);
   });
+
+  it('8. Purchases remain immutable snapshots when subsequent purchases and standalone payments are made', async () => {
+    const product = await Product.create({
+      name: 'Steel Rod 10mm',
+      category: 'Steel',
+      gstRate: 0,
+      baseUnit: 'kg',
+      units: [{ name: 'kg', factor: 1, sellingPrice: 0 }],
+      currentStock: 0,
+      avgCost: 0,
+    });
+
+    const supplier = await Supplier.create({
+      name: 'Apex Steel Suppliers',
+      openingBalance: 0,
+    });
+
+    // Purchase 1: total 10,000, paid 4,000
+    const p1 = await createPurchase({
+      supplierId: supplier._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'kg',
+          quantity: 100,
+          rate: 100,
+        },
+      ],
+      paidAmount: 4000,
+      paymentMode: 'Bank Transfer',
+    });
+
+    expect(p1.grandTotal).toBe(10000);
+    expect(p1.paidAmount).toBe(4000);
+    expect(p1.dueAmount).toBe(6000);
+
+    // Purchase 2: total 8,000, paid 3,000
+    const p2 = await createPurchase({
+      supplierId: supplier._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'kg',
+          quantity: 80,
+          rate: 100,
+        },
+      ],
+      paidAmount: 3000,
+      paymentMode: 'Cash',
+    });
+
+    expect(p2.grandTotal).toBe(8000);
+    expect(p2.paidAmount).toBe(3000);
+    expect(p2.dueAmount).toBe(5000);
+
+    // Standalone payment of 1,000
+    await recordSupplierPayment(
+      supplier._id.toString(),
+      1000,
+      'UPI',
+      new Date(),
+      'General on-account payment'
+    );
+
+    // Reload both purchase documents from DB
+    const refreshedP1 = await Purchase.findById(p1._id);
+    const refreshedP2 = await Purchase.findById(p2._id);
+
+    // Assert Purchase 1 STILL has paid 4000 and due 6000
+    expect(refreshedP1.paidAmount).toBe(4000);
+    expect(refreshedP1.dueAmount).toBe(6000);
+
+    // Assert Purchase 2 STILL has paid 3000 and due 5000
+    expect(refreshedP2.paidAmount).toBe(3000);
+    expect(refreshedP2.dueAmount).toBe(5000);
+
+    // Assert ledger balance is 10,000
+    // (P1: +10000 - 4000 = 6000; P2: +8000 - 3000 = +5000 => 11000; Payment: -1000 => 10000)
+    const ledger = await getSupplierLedger(supplier._id.toString());
+    expect(ledger.closingBalance).toBe(10000);
+  });
 });

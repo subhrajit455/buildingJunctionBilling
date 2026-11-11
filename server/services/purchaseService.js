@@ -263,9 +263,6 @@ const createPurchase = async (data) => {
       );
     }
 
-    const supplierService = require('./supplierService');
-    await supplierService.reconcileSupplierPurchases(supplier._id, session);
-
     await session.commitTransaction();
     const refreshedPurchase = await Purchase.findById(purchase._id).lean();
     return refreshedPurchase || purchase;
@@ -373,9 +370,19 @@ const cancelPurchase = async (id, reason) => {
       { session }
     );
 
-    // If paidAmount > 0, debit reversal: add credit entry for paidAmount
-    if (purchase.paidAmount > 0) {
-      currentBalance = round(currentBalance + purchase.paidAmount, 2);
+    // Check if any payment was recorded for this purchase
+    const paymentEntry = await LedgerEntry.findOne({
+      partyType: 'supplier',
+      partyId: purchase.supplier,
+      refType: 'payment',
+      refId: purchase._id,
+    }).session(session);
+
+    const paidToReverse = paymentEntry ? paymentEntry.amount : round(purchase.paidAmount || 0, 2);
+
+    // If payment was made, debit reversal: add credit entry for paidAmount
+    if (paidToReverse > 0) {
+      currentBalance = round(currentBalance + paidToReverse, 2);
       await LedgerEntry.create(
         [
           {
@@ -383,7 +390,7 @@ const cancelPurchase = async (id, reason) => {
             partyId: purchase.supplier,
             date: cancelDate,
             type: 'credit',
-            amount: purchase.paidAmount,
+            amount: paidToReverse,
             refType: 'purchase_cancel',
             refId: purchase._id,
             narration: `Reversal of payment made for cancelled purchase ${purchase.purchaseNo}`,
@@ -400,9 +407,6 @@ const cancelPurchase = async (id, reason) => {
     purchase.cancelReason = reason;
     purchase.dueAmount = 0;
     await purchase.save({ session });
-
-    const supplierService = require('./supplierService');
-    await supplierService.reconcileSupplierPurchases(purchase.supplier, session);
 
     await session.commitTransaction();
     return purchase;

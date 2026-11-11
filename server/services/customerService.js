@@ -204,9 +204,6 @@ const recordCustomerPayment = async (customerId, { amount, paymentMode = 'Cash',
       { session }
     );
 
-    // Reconcile customer sales invoices with this payment
-    await reconcileCustomerInvoices(customer._id, session);
-
     await session.commitTransaction();
 
     return {
@@ -223,60 +220,11 @@ const recordCustomerPayment = async (customerId, { amount, paymentMode = 'Cash',
 };
 
 /**
- * Reconciles customer payments against sales invoices (FIFO).
- * Matches total customer payments (credits) to sales invoices in chronological order,
- * ensuring Sale.paidAmount and Sale.dueAmount stay in sync with ledger payments & advances.
+ * Reconciles customer payments against sales invoices.
+ * DEPRECATED: Sale.paidAmount and dueAmount are immutable snapshots set at creation.
+ * Standalone customer payments and subsequent sales never mutate existing sale documents.
  */
-const reconcileCustomerInvoices = async (customerId, session = null) => {
-  const customer = await Customer.findById(customerId).session(session);
-  if (!customer) return;
-
-  // 1. Calculate total credits (payments) received from customer
-  const match = {
-    partyType: 'customer',
-    partyId: new mongoose.Types.ObjectId(customerId),
-    type: 'credit',
-  };
-
-  const agg = LedgerEntry.aggregate([
-    { $match: match },
-    { $group: { _id: null, totalCredit: { $sum: '$amount' } } },
-  ]);
-  if (session) agg.session(session);
-  const creditRes = await agg;
-  const totalPayments = creditRes[0]?.totalCredit || 0;
-
-  // Opening balance adjustment:
-  // If openingBalance < 0, customer started with advance credit.
-  // If openingBalance > 0, customer started with previous dues to be satisfied first.
-  const opening = customer.openingBalance || 0;
-  let availablePayment = round(
-    totalPayments - (opening > 0 ? opening : 0) + (opening < 0 ? Math.abs(opening) : 0),
-    2
-  );
-
-  // 2. Fetch all sales for this customer ordered by date ASC, _id ASC (FIFO)
-  const salesQuery = Sale.find({ customer: customerId }).sort({ date: 1, createdAt: 1, _id: 1 });
-  if (session) salesQuery.session(session);
-  const sales = await salesQuery;
-
-  for (const sale of sales) {
-    const grandTotal = sale.grandTotal || 0;
-    const alloc = Math.max(0, Math.min(grandTotal, availablePayment));
-    const due = round(grandTotal - alloc, 2);
-    availablePayment = round(availablePayment - alloc, 2);
-
-    if (sale.paidAmount !== alloc || sale.dueAmount !== due) {
-      sale.paidAmount = alloc;
-      sale.dueAmount = due;
-      if (session) {
-        await sale.save({ session });
-      } else {
-        await sale.save();
-      }
-    }
-  }
-};
+const reconcileCustomerInvoices = async () => {};
 
 /**
  * Get customer ledger statement with recalculated chronological running balances.
@@ -286,9 +234,6 @@ const getCustomerLedger = async (customerId, { page, limit } = {}) => {
   if (!customer) {
     throw new Error('Customer not found');
   }
-
-  // Ensure invoices are reconciled
-  await reconcileCustomerInvoices(customer._id);
 
   // Fetch all entries in chronological order
   const rawEntries = await LedgerEntry.find({

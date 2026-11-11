@@ -85,8 +85,7 @@ const createQuotation = async (data) => {
     businessState,
   });
 
-  // 5. Generate Quotation document
-  const quotationNo = await generateQuotationNo();
+  // 5. Generate Quotation document with retry handling for race conditions / duplicate keys
   const quotationDate = data.date ? new Date(data.date) : new Date();
   const validUntil = data.validUntil
     ? new Date(data.validUntil)
@@ -100,34 +99,48 @@ const createQuotation = async (data) => {
     gstin: customer.gstin || '',
   };
 
-  const quotation = await Quotation.create({
-    quotationNo,
-    date: quotationDate,
-    validUntil,
-    customer: customer._id,
-    customerSnapshot,
-    items: gstCalc.items.map((it) => ({
-      product: it.product,
-      productName: it.productName,
-      hsn: it.hsn,
-      unit: it.unit,
-      factor: it.factor,
-      quantity: it.quantity,
-      rate: it.rate,
-      baseQty: it.baseQty,
-      gstRate: it.gstRate,
-      taxableAmount: it.taxableAmount,
-      gstAmount: it.gstAmount,
-      amount: it.amount,
-    })),
-    subtotal: gstCalc.subtotal,
-    cgst: gstCalc.cgst,
-    sgst: gstCalc.sgst,
-    igst: gstCalc.igst,
-    grandTotal: gstCalc.grandTotal,
-    notes: data.notes || '',
-    status: 'open',
-  });
+  const formattedItems = gstCalc.items.map((it) => ({
+    product: it.product,
+    productName: it.productName,
+    hsn: it.hsn,
+    unit: it.unit,
+    factor: it.factor,
+    quantity: it.quantity,
+    rate: it.rate,
+    baseQty: it.baseQty,
+    gstRate: it.gstRate,
+    taxableAmount: it.taxableAmount,
+    gstAmount: it.gstAmount,
+    amount: it.amount,
+  }));
+
+  let quotation;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const quotationNo = await generateQuotationNo();
+      quotation = await Quotation.create({
+        quotationNo,
+        date: quotationDate,
+        validUntil,
+        customer: customer._id,
+        customerSnapshot,
+        items: formattedItems,
+        subtotal: gstCalc.subtotal,
+        cgst: gstCalc.cgst,
+        sgst: gstCalc.sgst,
+        igst: gstCalc.igst,
+        grandTotal: gstCalc.grandTotal,
+        notes: data.notes || '',
+        status: 'open',
+      });
+      break;
+    } catch (err) {
+      if (err.code === 11000 && attempt < 2) {
+        continue;
+      }
+      throw err;
+    }
+  }
 
   return quotation;
 };

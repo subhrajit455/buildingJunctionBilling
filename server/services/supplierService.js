@@ -243,9 +243,6 @@ const recordSupplierPayment = async (supplierId, amount, paymentMode, date, note
       { session }
     );
 
-    // Reconcile supplier purchase bills with this payment
-    await reconcileSupplierPurchases(supplier._id, session);
-
     await session.commitTransaction();
 
     const isOverpayment = newBalance < 0;
@@ -270,63 +267,16 @@ const recordSupplierPayment = async (supplierId, amount, paymentMode, date, note
 };
 
 /**
- * Reconciles supplier payments against active purchase bills (FIFO).
+ * Reconciles supplier payments against active purchase bills.
+ * DEPRECATED: Purchase.paidAmount and dueAmount are immutable snapshots set at creation.
+ * Standalone payments and subsequent purchases never mutate existing purchase documents.
  */
-const reconcileSupplierPurchases = async (supplierId, session = null) => {
-  const supplier = await Supplier.findById(supplierId).session(session);
-  if (!supplier) return;
-
-  const match = {
-    partyType: 'supplier',
-    partyId: new mongoose.Types.ObjectId(supplierId),
-    type: 'debit',
-    refType: { $ne: 'purchase_cancel' },
-  };
-
-  const agg = LedgerEntry.aggregate([
-    { $match: match },
-    { $group: { _id: null, totalDebit: { $sum: '$amount' } } },
-  ]);
-  if (session) agg.session(session);
-  const debitRes = await agg;
-  const totalPaid = debitRes[0]?.totalDebit || 0;
-
-  const opening = supplier.openingBalance || 0;
-  let availablePayment = round(
-    totalPaid - (opening > 0 ? opening : 0) + (opening < 0 ? Math.abs(opening) : 0),
-    2
-  );
-
-  const purchasesQuery = Purchase.find({ supplier: supplierId, status: 'active' }).sort({
-    date: 1,
-    createdAt: 1,
-    _id: 1,
-  });
-  if (session) purchasesQuery.session(session);
-  const purchases = await purchasesQuery;
-
-  for (const purchase of purchases) {
-    const grandTotal = purchase.grandTotal || 0;
-    const alloc = Math.max(0, Math.min(grandTotal, availablePayment));
-    const due = round(grandTotal - alloc, 2);
-    availablePayment = round(availablePayment - alloc, 2);
-
-    if (purchase.paidAmount !== alloc || purchase.dueAmount !== due) {
-      purchase.paidAmount = alloc;
-      purchase.dueAmount = due;
-      if (session) {
-        await purchase.save({ session });
-      } else {
-        await purchase.save();
-      }
-    }
-  }
-};
+const reconcileSupplierPurchases = async () => {};
 
 /**
  * Get supplier ledger statement for a date range with running balance.
  */
-const getSupplierLedger = async (supplierId, from, to, page, limit) => {
+const getSupplierLedger = async (supplierId, from, to, page, limit, sort = 'asc') => {
   const supplier = await Supplier.findById(supplierId).lean();
   if (!supplier) {
     throw new Error('Supplier not found');
@@ -351,7 +301,7 @@ const getSupplierLedger = async (supplierId, from, to, page, limit) => {
     }
   }
 
-  // 2. Fetch entries within the date range
+  // 2. Fetch all entries within the date range in chronological order
   const dateFilter = {};
   if (from) {
     dateFilter.$gte = new Date(from);
@@ -371,32 +321,51 @@ const getSupplierLedger = async (supplierId, from, to, page, limit) => {
     query.date = dateFilter;
   }
 
-  const entries = await LedgerEntry.find(query)
-    .sort({ date: 1, createdAt: 1 })
+  const rawEntries = await LedgerEntry.find(query)
+    .sort({ date: 1, createdAt: 1, _id: 1 })
     .lean();
 
+  // 3. Dynamically compute running balance chronologically
+  let running = rangeOpeningBalance;
   let totalDebits = 0;
   let totalCredits = 0;
 
-  for (const entry of entries) {
-    if (entry.type === 'debit') {
-      totalDebits = round(totalDebits + entry.amount, 2);
+  const entriesWithRunning = [];
+  for (const entry of rawEntries) {
+    if (entry.refType === 'opening') {
+      running = entry.type === 'credit' ? round(entry.amount, 2) : round(-entry.amount, 2);
+      if (entry.type === 'credit') {
+        totalCredits = round(totalCredits + entry.amount, 2);
+      } else {
+        totalDebits = round(totalDebits + entry.amount, 2);
+      }
     } else if (entry.type === 'credit') {
+      running = round(running + entry.amount, 2);
       totalCredits = round(totalCredits + entry.amount, 2);
+    } else {
+      running = round(running - entry.amount, 2);
+      totalDebits = round(totalDebits + entry.amount, 2);
     }
+
+    entriesWithRunning.push({
+      ...entry,
+      balanceAfter: running,
+    });
   }
 
   const closingBalance =
-    entries.length > 0
-      ? entries[entries.length - 1].balanceAfter
+    entriesWithRunning.length > 0
+      ? entriesWithRunning[entriesWithRunning.length - 1].balanceAfter
       : rangeOpeningBalance;
 
-  const total = entries.length;
+  // 4. Return newest first by default (or chronological if sort === 'asc')
+  const displayEntries = sort === 'asc' ? entriesWithRunning : [...entriesWithRunning].reverse();
+  const total = displayEntries.length;
   const pageNum = parseInt(page, 10);
   const limitNum = parseInt(limit, 10) || 30;
   const pagedEntries = pageNum
-    ? entries.slice((pageNum - 1) * limitNum, pageNum * limitNum)
-    : entries;
+    ? displayEntries.slice((pageNum - 1) * limitNum, pageNum * limitNum)
+    : displayEntries;
 
   return {
     supplier: {
@@ -404,6 +373,7 @@ const getSupplierLedger = async (supplierId, from, to, page, limit) => {
       name: supplier.name,
       phone: supplier.phone,
       gstin: supplier.gstin,
+      currentBalance: closingBalance,
     },
     openingBalance: rangeOpeningBalance,
     entries: pagedEntries,

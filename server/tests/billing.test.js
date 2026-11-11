@@ -461,10 +461,10 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     });
 
     // Total = 20 * 600 = 12000 + 18% (2160) = 14160
-    // Customer had 12000 opening dues, so 5000 payment satisfies opening dues first via FIFO
+    // Sale paidAmount and dueAmount are immutable snapshots set at creation
     expect(sale.grandTotal).toBe(14160);
-    expect(sale.paidAmount).toBe(0);
-    expect(sale.dueAmount).toBe(14160);
+    expect(sale.paidAmount).toBe(5000);
+    expect(sale.dueAmount).toBe(9160);
 
     // Remaining stock should be 80 - 20 = 60
     const updatedProd = await Product.findById(product._id);
@@ -646,5 +646,85 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     expect(new Date(newest.date).toISOString().split('T')[0]).toBe('2023-01-20');
     expect(newest.type).toBe('credit');
     expect(newest.amount).toBe(3000);
+  });
+
+  it('7. Sales remain immutable snapshots when subsequent sales and customer receipts are made', async () => {
+    const product = await Product.create({
+      name: 'River Sand A-Grade',
+      category: 'Sand',
+      gstRate: 0,
+      baseUnit: 'cft',
+      units: [{ name: 'cft', factor: 1, sellingPrice: 50 }],
+      currentStock: 1000,
+      avgCost: 30,
+    });
+
+    const customer = await Customer.create({
+      name: 'Metro Developers',
+      openingBalance: 0,
+    });
+
+    // Sale 1: total 10,000, paid 4,000
+    const s1 = await createSale({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'cft',
+          quantity: 200,
+          rate: 50,
+        },
+      ],
+      paidAmount: 4000,
+      paymentMode: 'Bank Transfer',
+    });
+
+    expect(s1.grandTotal).toBe(10000);
+    expect(s1.paidAmount).toBe(4000);
+    expect(s1.dueAmount).toBe(6000);
+
+    // Sale 2: total 8,000, paid 3,000
+    const s2 = await createSale({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'cft',
+          quantity: 160,
+          rate: 50,
+        },
+      ],
+      paidAmount: 3000,
+      paymentMode: 'Cash',
+    });
+
+    expect(s2.grandTotal).toBe(8000);
+    expect(s2.paidAmount).toBe(3000);
+    expect(s2.dueAmount).toBe(5000);
+
+    // Standalone customer receipt / payment of 1,000
+    await recordCustomerPayment(customer._id.toString(), {
+      amount: 1000,
+      paymentMode: 'UPI',
+      date: new Date(),
+      note: 'Part payment receipt',
+    });
+
+    // Reload both sale documents from DB
+    const refreshedS1 = await Sale.findById(s1._id);
+    const refreshedS2 = await Sale.findById(s2._id);
+
+    // Assert Sale 1 STILL has paid 4000 and due 6000
+    expect(refreshedS1.paidAmount).toBe(4000);
+    expect(refreshedS1.dueAmount).toBe(6000);
+
+    // Assert Sale 2 STILL has paid 3000 and due 5000
+    expect(refreshedS2.paidAmount).toBe(3000);
+    expect(refreshedS2.dueAmount).toBe(5000);
+
+    // Assert ledger balance is 10,000
+    // (S1: +10000 - 4000 = 6000; S2: +8000 - 3000 = +5000 => 11000; Receipt: -1000 => 10000)
+    const ledger = await getCustomerLedger(customer._id.toString());
+    expect(ledger.customer.currentBalance).toBe(10000);
   });
 });

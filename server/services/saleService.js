@@ -356,9 +356,6 @@ const createSale = async (data) => {
       );
     }
 
-    // Reconcile customer sales invoices with payments & available advance credit
-    await customerService.reconcileCustomerInvoices(customer._id, session);
-
     // If converting from quotation, mark quotation as converted and set saleId
     if (quotation) {
       quotation.status = 'converted';
@@ -483,9 +480,6 @@ const deleteSale = async (id) => {
       },
       { session }
     );
-
-    // 3. Reconcile remaining customer invoices & payments
-    await customerService.reconcileCustomerInvoices(sale.customer, session);
 
     // 4. If any quotation was converted into this sale, revert its status to 'open' and clear saleId
     await Quotation.updateMany(

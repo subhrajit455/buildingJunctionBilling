@@ -443,5 +443,77 @@ describe('Quotations Backend', () => {
       /Cannot delete a quotation that has already been converted/i
     );
   });
+
+  it('5. self-heals counter when QUO-0001 already exists to prevent duplicate key errors', async () => {
+    await Settings.create({
+      businessName: 'Sibham Enterprises',
+      gstin: '19ABCDE1234F1Z5',
+      state: 'West Bengal',
+    });
+
+    const customer = await Customer.create({
+      name: 'Test Customer',
+      phone: '9876543210',
+      state: 'West Bengal',
+      isActive: true,
+    });
+
+    const product = await Product.create({
+      name: 'Steel Rod 10mm',
+      baseUnit: 'kg',
+      units: [{ name: 'kg', factor: 1, sellingPrice: 65 }],
+      currentStock: 100,
+      gstRate: 18,
+      isActive: true,
+    });
+
+    // Manually insert QUO-0001 directly into collection without advancing counter
+    await Quotation.create({
+      quotationNo: 'QUO-0001',
+      customer: customer._id,
+      customerSnapshot: { name: customer.name, phone: customer.phone, state: customer.state },
+      items: [
+        {
+          product: product._id,
+          productName: product.name,
+          unit: 'kg',
+          factor: 1,
+          quantity: 10,
+          rate: 65,
+          baseQty: 10,
+          gstRate: 18,
+          taxableAmount: 650,
+          gstAmount: 117,
+          amount: 767,
+        },
+      ],
+      subtotal: 650,
+      cgst: 58.5,
+      sgst: 58.5,
+      igst: 0,
+      grandTotal: 767,
+      status: 'open',
+    });
+
+    // Ensure counter collection has no entry or seq: 0 for QUO
+    await Counter.deleteOne({ name: 'QUO' });
+
+    // Now call createQuotation - it should not crash with E11000 duplicate key error,
+    // but should self-heal and assign QUO-0002
+    const newQuotation = await createQuotation({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'kg',
+          quantity: 20,
+          rate: 65,
+          gstRate: 18,
+        },
+      ],
+    });
+
+    expect(newQuotation.quotationNo).toBe('QUO-0002');
+  });
 });
 

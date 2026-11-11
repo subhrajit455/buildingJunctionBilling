@@ -125,13 +125,14 @@ const recordPayment = async (req, res, next) => {
 
 const getLedger = async (req, res, next) => {
   try {
-    const { from, to, page, limit } = req.query;
+    const { from, to, page, limit, sort = 'desc' } = req.query;
     const ledger = await supplierService.getSupplierLedger(
       req.params.id,
       from,
       to,
       page,
-      limit
+      limit,
+      sort
     );
     res.status(200).json({
       success: true,

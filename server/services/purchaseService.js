@@ -6,6 +6,7 @@ const StockMovement = require('../models/StockMovement');
 const LedgerEntry = require('../models/LedgerEntry');
 const { generatePurchaseNo } = require('../utils/counter');
 const { round, roundBaseQty } = require('../utils/money');
+const { calculateSupplierBalance } = require('./supplierService');
 
 /**
  * Creates a purchase in a single MongoDB transaction.
@@ -211,16 +212,7 @@ const createPurchase = async (data) => {
         { session }
       );
     } else {
-      const lastEntry = await LedgerEntry.findOne({
-        partyType: 'supplier',
-        partyId: supplier._id,
-      })
-        .sort({ date: -1, createdAt: -1 })
-        .session(session);
-
-      lastBalance = lastEntry
-        ? lastEntry.balanceAfter
-        : round(supplier.openingBalance || 0, 2);
+      lastBalance = await calculateSupplierBalance(supplier._id, session);
     }
 
     // Credit entry for grandTotal
@@ -342,14 +334,7 @@ const cancelPurchase = async (id, reason) => {
     }
 
     // 3. Reversing ledger entries
-    const lastEntry = await LedgerEntry.findOne({
-      partyType: 'supplier',
-      partyId: purchase.supplier,
-    })
-      .sort({ date: -1, createdAt: -1 })
-      .session(session);
-
-    let currentBalance = lastEntry ? lastEntry.balanceAfter : 0;
+    let currentBalance = await calculateSupplierBalance(purchase.supplier, session);
 
     // Credit reversal: add debit entry for grandTotal
     currentBalance = round(currentBalance - purchase.grandTotal, 2);

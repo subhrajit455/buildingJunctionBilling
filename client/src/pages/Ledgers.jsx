@@ -741,82 +741,99 @@ export default function Ledgers() {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
-                    <div className="text-left sm:text-right">
-                      <span className="text-xs text-muted block">Current Balance</span>
-                      <span
-                        className={`text-base font-bold tabular-nums ${
-                          Number(activeSupplier.currentBalance) > 0
-                            ? 'text-danger'
-                            : 'text-success'
-                        }`}
-                      >
-                        {formatCurrency(Math.abs(activeSupplier.currentBalance))}
-                      </span>
-                      <span className="text-[10px] text-muted block -mt-0.5">
-                        {Number(activeSupplier.currentBalance) > 0
-                          ? '(We owe supplier)'
-                          : Number(activeSupplier.currentBalance) < 0
-                          ? '(Advance balance)'
-                          : '(Settled)'}
-                      </span>
-                    </div>
+                  {(() => {
+                    const displayedSupplierBal =
+                      supplierLedgerData?.data?.supplier?.currentBalance !== undefined
+                        ? supplierLedgerData.data.supplier.currentBalance
+                        : supplierLedgerData?.supplier?.currentBalance !== undefined
+                        ? supplierLedgerData.supplier.currentBalance
+                        : supplierLedgerData?.data?.closingBalance !== undefined
+                        ? supplierLedgerData.data.closingBalance
+                        : supplierLedgerData?.closingBalance !== undefined
+                        ? supplierLedgerData.closingBalance
+                        : (activeSupplier.currentBalance || 0);
 
-                    <div className="flex items-center gap-2 print:hidden">
-                      {!isWebView() && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={handlePrint}
-                          className="gap-1.5 min-h-[44px]"
-                          title="Print statement"
-                        >
-                          <Printer className="h-4 w-4" />
-                          <span className="hidden sm:inline">Print</span>
-                        </Button>
-                      )}
+                    return (
+                      <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 w-full sm:w-auto">
+                        <div className="text-left sm:text-right">
+                          <span className="text-xs text-muted block">Current Balance</span>
+                          <span
+                            className={`text-base font-bold tabular-nums ${
+                              Number(displayedSupplierBal) > 0
+                                ? 'text-danger'
+                                : Number(displayedSupplierBal) < 0
+                                ? 'text-success'
+                                : 'text-muted'
+                            }`}
+                          >
+                            {formatCurrency(Math.abs(displayedSupplierBal))}
+                          </span>
+                          <span className="text-[10px] text-muted block -mt-0.5">
+                            {Number(displayedSupplierBal) > 0
+                              ? '(We owe supplier)'
+                              : Number(displayedSupplierBal) < 0
+                              ? '(Advance balance)'
+                              : '(Settled)'}
+                          </span>
+                        </div>
 
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        loading={downloadingPDF}
-                        disabled={downloadingPDF}
-                        onClick={() =>
-                          handleDownloadPDF({
-                            partyType: 'supplier',
-                            party: activeSupplier,
-                            entries:
-                              supplierLedgerData?.data?.entries ||
-                              supplierLedgerData?.entries ||
-                              [],
-                            closingBalance: Number(activeSupplier.currentBalance || 0),
-                          })
-                        }
-                        className="gap-1.5 min-h-[44px]"
-                        title="Download statement PDF"
-                      >
-                        <Download className="h-4 w-4" />
-                        <span className="hidden sm:inline">Download</span>
-                      </Button>
+                        <div className="flex items-center gap-2 print:hidden">
+                          {!isWebView() && (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={handlePrint}
+                              className="gap-1.5 min-h-[44px]"
+                              title="Print statement"
+                            >
+                              <Printer className="h-4 w-4" />
+                              <span className="hidden sm:inline">Print</span>
+                            </Button>
+                          )}
 
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => {
-                          setSupplierPaymentAmount('');
-                          setSupplierPaymentNote('');
-                          setSupplierPaymentError('');
-                          setIsSupplierPaymentModalOpen(true);
-                        }}
-                        className="gap-1.5 min-h-[44px]"
-                      >
-                        <CreditCard className="h-4 w-4" />
-                        <span>Record Payment</span>
-                      </Button>
-                    </div>
-                  </div>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            loading={downloadingPDF}
+                            disabled={downloadingPDF}
+                            onClick={() =>
+                              handleDownloadPDF({
+                                partyType: 'supplier',
+                                party: activeSupplier,
+                                entries:
+                                  supplierLedgerData?.data?.entries ||
+                                  supplierLedgerData?.entries ||
+                                  [],
+                                closingBalance: Number(displayedSupplierBal || 0),
+                              })
+                            }
+                            className="gap-1.5 min-h-[44px]"
+                            title="Download statement PDF"
+                          >
+                            <Download className="h-4 w-4" />
+                            <span className="hidden sm:inline">Download</span>
+                          </Button>
+
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => {
+                              setSupplierPaymentAmount('');
+                              setSupplierPaymentNote('');
+                              setSupplierPaymentError('');
+                              setIsSupplierPaymentModalOpen(true);
+                            }}
+                            className="gap-1.5 min-h-[44px]"
+                          >
+                            <CreditCard className="h-4 w-4" />
+                            <span>Record Payment</span>
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </CardHeader>
 
                 <CardBody className="p-3 sm:p-0">

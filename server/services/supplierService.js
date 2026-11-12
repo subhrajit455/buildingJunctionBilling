@@ -76,6 +76,59 @@ const toggleSupplierStatus = async (id, isActive) => {
 };
 
 /**
+ * Calculates current supplier balance from opening balance and all ledger entries.
+ * Rules:
+ *  - Credit increases what we owe the supplier.
+ *  - Debit reduces what we owe the supplier.
+ *  - Balance = openingBalance + totalCredit - totalDebit
+ *  - Positive = we owe supplier. Negative = advance balance.
+ *
+ * @param {string|mongoose.Types.ObjectId} supplierId
+ * @param {mongoose.ClientSession} [session]
+ * @returns {Promise<number>}
+ */
+const calculateSupplierBalance = async (supplierId, session = null) => {
+  const supplier = await Supplier.findById(supplierId).session(session).lean();
+  if (!supplier) {
+    return 0;
+  }
+
+  const agg = LedgerEntry.aggregate([
+    {
+      $match: {
+        partyType: 'supplier',
+        partyId: supplier._id,
+        refType: { $ne: 'opening' },
+      },
+    },
+    {
+      $group: {
+        _id: '$partyId',
+        totalDebit: {
+          $sum: { $cond: [{ $eq: ['$type', 'debit'] }, '$amount', 0] },
+        },
+        totalCredit: {
+          $sum: { $cond: [{ $eq: ['$type', 'credit'] }, '$amount', 0] },
+        },
+      },
+    },
+  ]);
+
+  if (session) {
+    agg.session(session);
+  }
+
+  const result = await agg;
+  const opening = supplier.openingBalance || 0;
+  if (!result || result.length === 0) {
+    return round(opening, 2);
+  }
+
+  const { totalDebit, totalCredit } = result[0];
+  return round(opening + totalCredit - totalDebit, 2);
+};
+
+/**
  * Get all suppliers with current balance, search, and pagination.
  */
 const getSuppliers = async ({ search, status, page = 1, limit = 20 }) => {
@@ -103,26 +156,44 @@ const getSuppliers = async ({ search, status, page = 1, limit = 20 }) => {
     Supplier.countDocuments(query),
   ]);
 
-  // Attach current balance to each supplier from the latest ledger entry
-  const suppliersWithBalance = await Promise.all(
-    suppliers.map(async (sup) => {
-      const lastEntry = await LedgerEntry.findOne({
+  // Attach true current balance to each supplier via ledger aggregation
+  const supplierIds = suppliers.map((s) => s._id);
+  const ledgerAgg = await LedgerEntry.aggregate([
+    {
+      $match: {
         partyType: 'supplier',
-        partyId: sup._id,
-      })
-        .sort({ date: -1, createdAt: -1 })
-        .lean();
+        partyId: { $in: supplierIds },
+        refType: { $ne: 'opening' },
+      },
+    },
+    {
+      $group: {
+        _id: '$partyId',
+        totalDebit: {
+          $sum: { $cond: [{ $eq: ['$type', 'debit'] }, '$amount', 0] },
+        },
+        totalCredit: {
+          $sum: { $cond: [{ $eq: ['$type', 'credit'] }, '$amount', 0] },
+        },
+      },
+    },
+  ]);
 
-      const currentBalance = lastEntry
-        ? lastEntry.balanceAfter
-        : round(sup.openingBalance || 0, 2);
+  const ledgerMap = new Map();
+  for (const row of ledgerAgg) {
+    ledgerMap.set(row._id.toString(), row);
+  }
 
-      return {
-        ...sup,
-        currentBalance,
-      };
-    })
-  );
+  const suppliersWithBalance = suppliers.map((sup) => {
+    const row = ledgerMap.get(sup._id.toString()) || { totalDebit: 0, totalCredit: 0 };
+    const opening = round(sup.openingBalance || 0, 2);
+    const currentBalance = round(opening + (row.totalCredit || 0) - (row.totalDebit || 0), 2);
+
+    return {
+      ...sup,
+      currentBalance,
+    };
+  });
 
   return {
     data: suppliersWithBalance,
@@ -144,16 +215,7 @@ const getSupplierById = async (id) => {
     throw new Error('Supplier not found');
   }
 
-  const lastEntry = await LedgerEntry.findOne({
-    partyType: 'supplier',
-    partyId: supplier._id,
-  })
-    .sort({ date: -1, createdAt: -1 })
-    .lean();
-
-  const currentBalance = lastEntry
-    ? lastEntry.balanceAfter
-    : round(supplier.openingBalance || 0, 2);
+  const currentBalance = await calculateSupplierBalance(supplier._id);
 
   return {
     ...supplier,
@@ -212,16 +274,7 @@ const recordSupplierPayment = async (supplierId, amount, paymentMode, date, note
         { session }
       );
     } else {
-      const lastEntry = await LedgerEntry.findOne({
-        partyType: 'supplier',
-        partyId: supplier._id,
-      })
-        .sort({ date: -1, createdAt: -1 })
-        .session(session);
-
-      lastBalance = lastEntry
-        ? lastEntry.balanceAfter
-        : round(supplier.openingBalance || 0, 2);
+      lastBalance = await calculateSupplierBalance(supplier._id, session);
     }
 
     const newBalance = round(lastBalance - payAmount, 2);
@@ -390,6 +443,7 @@ const getSupplierLedger = async (supplierId, from, to, page, limit, sort = 'asc'
 };
 
 module.exports = {
+  calculateSupplierBalance,
   createSupplier,
   updateSupplier,
   toggleSupplierStatus,

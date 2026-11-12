@@ -311,11 +311,18 @@ export default function Dashboard() {
                 <p className="text-xs font-medium text-muted">Supplier Payables</p>
                 <p
                   className={`text-lg font-bold tabular-nums ${
-                    (stats.totalPurchaseDue || 0) > 0 ? 'text-orange-600' : 'text-text'
+                    ((stats.totalSupplierDue ?? stats.totalPurchaseDue) || 0) > 0 ? 'text-orange-600' : 'text-text'
                   }`}
                 >
-                  {formatCurrency(stats.totalPurchaseDue || 0)}
+                  {formatCurrency((stats.totalSupplierDue ?? stats.totalPurchaseDue) || 0)}
                 </p>
+                {(stats.totalSupplierAdvance || 0) > 0 && (
+                  <div className="mt-1">
+                    <span className="text-emerald-700 font-semibold text-[11px] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                      {formatCurrency(stats.totalSupplierAdvance)} advance held
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </CardBody>

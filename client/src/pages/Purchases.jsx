@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, ShoppingCart, AlertTriangle, Edit, Search } from 'lucide-react';
+import { Plus, ShoppingCart, AlertTriangle, Edit, Search, Download } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
 import useDebounce from '../hooks/useDebounce';
@@ -14,6 +14,23 @@ import EmptyState from '../components/ui/EmptyState';
 import ResponsiveList from '../components/ui/ResponsiveList';
 import Pagination from '../components/ui/Pagination';
 import Card, { CardBody } from '../components/ui/Card';
+import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
+import logoUrl from '../assets/logo.png';
+
+const loadLogoBase64 = async (url) => {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+};
 
 export default function Purchases() {
   const navigate = useNavigate();
@@ -24,6 +41,23 @@ export default function Purchases() {
   const [statusFilter, setStatusFilter] = useState('active');
   const [sortBy, setSortBy] = useState('date');
   const [sortOrder, setSortOrder] = useState('desc');
+  const [downloadingPDF, setDownloadingPDF] = useState(false);
+
+  const { data: settingsResponse } = useQuery({
+    queryKey: ['settings'],
+    queryFn: async () => {
+      const res = await api.get('/settings');
+      return res.data?.data;
+    },
+  });
+
+  const settings = settingsResponse || {
+    businessName: 'Sibham Enterprises',
+    gstin: '19DSCPK9203C1ZX',
+    address: 'Government Contractor & General Supplier',
+    phone: '',
+    state: 'West Bengal',
+  };
 
   // Reset to page 1 on search change
   useEffect(() => {
@@ -62,6 +96,278 @@ export default function Purchases() {
   const handlePageChange = (newPage) => {
     setSearchParams({ page: String(newPage) });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDownloadPurchasePDF = async () => {
+    setDownloadingPDF(true);
+    try {
+      let allPurchases = [];
+      let currentPage = 1;
+      let totalPages = 1;
+
+      try {
+        do {
+          const res = await api.get('/purchases', {
+            params: {
+              page: currentPage,
+              limit: 100,
+              search: debouncedSearch,
+              status: statusFilter,
+              sortBy,
+              sortOrder,
+            },
+          });
+          const chunk = res.data?.data || [];
+          allPurchases = allPurchases.concat(chunk);
+          totalPages = res.data?.pagination?.totalPages || 1;
+          currentPage += 1;
+        } while (currentPage <= totalPages);
+      } catch {
+        allPurchases = purchases;
+      }
+
+      if (!allPurchases || allPurchases.length === 0) {
+        alert('No purchases available to export.');
+        return;
+      }
+
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const primaryColor = [194, 65, 12]; // #C2410C
+      const darkColor = [15, 23, 42];     // #0F172A
+      const mutedColor = [100, 116, 139]; // #64748B
+      const dangerColor = [185, 28, 28];  // #B91C1C
+      const successColor = [21, 128, 61]; // #15803D
+
+      const formatRs = (val) =>
+        `Rs. ${new Intl.NumberFormat('en-IN', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(Number(val) || 0)}`;
+
+      // 1. Business Header & Brand Logo
+      let logoData = null;
+      try {
+        logoData = await loadLogoBase64(logoUrl);
+      } catch {
+        // Fallback without logo
+      }
+
+      const hasLogo = !!logoData;
+      const logoW = 15.5;
+      const logoH = 13;
+      const logoX = 14;
+      const logoY = 13.5;
+      const textX = hasLogo ? logoX + logoW + 3.5 : 14;
+
+      if (hasLogo) {
+        try {
+          doc.addImage(logoData, 'PNG', logoX, logoY, logoW, logoH);
+        } catch {
+          // ignore if addImage fails
+        }
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(...darkColor);
+      doc.text(settings.businessName || 'Sibham Enterprises', textX, 17.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...mutedColor);
+      let y = 21.5;
+      if (settings.address) {
+        doc.text(settings.address, textX, y, { maxWidth: 85 });
+        y += 4;
+      }
+      const contactInfo = [
+        settings.phone ? `Phone: ${settings.phone}` : '',
+        settings.gstin ? `GSTIN: ${settings.gstin}` : '',
+        settings.state ? `State: ${settings.state}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+      if (contactInfo) {
+        doc.text(contactInfo, textX, y, { maxWidth: 85 });
+        y += 4.5;
+      }
+
+      // 2. Report Title (Right Header)
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(...primaryColor);
+      doc.text('PURCHASE HISTORY REPORT', 196, 17.5, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...mutedColor);
+      doc.text(`Generated: ${formatDate(new Date())}`, 196, 23, { align: 'right' });
+
+      const filterText = [
+        `Status: ${statusFilter.toUpperCase()}`,
+        debouncedSearch ? `Search: "${debouncedSearch}"` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+      doc.text(filterText, 196, 27.5, { align: 'right' });
+
+      // Divider line
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.5);
+      const dividerY = Math.max(y + 2, hasLogo ? logoY + logoH + 4 : 28, 31);
+      doc.line(14, dividerY, 196, dividerY);
+
+      // 3. Summary Totals Box
+      const calcRows =
+        statusFilter === 'cancelled'
+          ? allPurchases
+          : allPurchases.filter((p) => p.status !== 'cancelled');
+
+      let totalAmount = 0;
+      let totalPaid = 0;
+      let totalDue = 0;
+      calcRows.forEach((p) => {
+        totalAmount += Number(p.grandTotal) || 0;
+        totalPaid += Number(p.paidAmount) || 0;
+        totalDue += Number(p.dueAmount) || 0;
+      });
+
+      const summaryY = dividerY + 4;
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(14, summaryY, 182, 16, 2, 2, 'F');
+
+      // Col 1: Total Count
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text('Total Bills', 18, summaryY + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(...darkColor);
+      doc.text(String(allPurchases.length), 18, summaryY + 11.5);
+
+      // Col 2: Total Amount
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text('Total Purchase Amount', 52, summaryY + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...darkColor);
+      doc.text(formatRs(totalAmount), 52, summaryY + 11.5);
+
+      // Col 3: Total Paid
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text('Total Paid', 110, summaryY + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...successColor);
+      doc.text(formatRs(totalPaid), 110, summaryY + 11.5);
+
+      // Col 4: Total Due
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text('Total Due', 192, summaryY + 5.5, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...(totalDue > 0 ? dangerColor : mutedColor));
+      doc.text(formatRs(totalDue), 192, summaryY + 11.5, { align: 'right' });
+
+      // 4. Purchases Table
+      const headColumns = ['#', 'Purchase No', 'Date', 'Supplier', 'Total', 'Paid', 'Due', 'Status'];
+      const rowMeta = [];
+      const tableRows = allPurchases.map((p, idx) => {
+        const isCancelled = p.status === 'cancelled';
+        const isArchived = p.status === 'archived';
+        const statusLabel = isCancelled ? 'CANCELLED' : isArchived ? 'ARCHIVED' : 'ACTIVE';
+        const hasDue = (Number(p.dueAmount) || 0) > 0 && !isCancelled;
+
+        rowMeta.push({ status: p.status, hasDue });
+
+        return [
+          idx + 1,
+          p.purchaseNo || '—',
+          formatDate(p.date),
+          p.supplier?.name || '—',
+          formatRs(p.grandTotal),
+          formatRs(p.paidAmount),
+          formatRs(p.dueAmount),
+          statusLabel,
+        ];
+      });
+
+      autoTable(doc, {
+        startY: summaryY + 20,
+        head: [headColumns],
+        body: tableRows,
+        theme: 'striped',
+        headStyles: {
+          fillColor: darkColor,
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8,
+          halign: 'left',
+        },
+        columnStyles: {
+          0: { cellWidth: 8, halign: 'center' },
+          1: { cellWidth: 26, fontStyle: 'bold' },
+          2: { cellWidth: 22 },
+          3: { cellWidth: 'auto' },
+          4: { cellWidth: 25, halign: 'right' },
+          5: { cellWidth: 25, halign: 'right' },
+          6: { cellWidth: 25, halign: 'right', fontStyle: 'bold' },
+          7: { cellWidth: 20, halign: 'right', fontSize: 7, fontStyle: 'bold' },
+        },
+        styles: {
+          fontSize: 8,
+          cellPadding: 2.5,
+          textColor: darkColor,
+        },
+        didParseCell: (data) => {
+          if (data.section === 'head' && [4, 5, 6, 7].includes(data.column.index)) {
+            data.cell.styles.halign = 'right';
+          }
+          if (data.section === 'body') {
+            const meta = rowMeta[data.row.index];
+            if (data.column.index === 6 && meta?.hasDue) {
+              data.cell.styles.textColor = dangerColor;
+            }
+            if (data.column.index === 7) {
+              if (meta?.status === 'cancelled') data.cell.styles.textColor = dangerColor;
+              else if (meta?.status === 'archived') data.cell.styles.textColor = [180, 83, 9];
+              else data.cell.styles.textColor = successColor;
+            }
+          }
+        },
+        margin: { left: 14, right: 14 },
+      });
+
+      const safeDate = new Date().toISOString().split('T')[0];
+      const filename = safePdfName(`Purchase-History-${statusFilter}-${safeDate}.pdf`);
+      await savePdf(doc, filename);
+    } catch (err) {
+      console.error('Purchase history PDF export error:', err);
+      if (isWebView()) {
+        alert('Could not prepare the file. Please try again.');
+      } else {
+        alert('Could not generate the PDF file. Please try again.');
+      }
+    } finally {
+      setDownloadingPDF(false);
+    }
   };
 
   const columns = useMemo(
@@ -210,14 +516,27 @@ export default function Purchases() {
         title="Purchases"
         description="View past vendor bills, inward stock entries, and supplier liabilities."
         actions={
-          <Button
-            variant="primary"
-            onClick={() => navigate('/purchases/new')}
-            className="gap-2 w-full sm:w-auto min-h-[44px]"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New Purchase</span>
-          </Button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="secondary"
+              onClick={handleDownloadPurchasePDF}
+              disabled={downloadingPDF || purchases.length === 0}
+              loading={downloadingPDF}
+              className="gap-2 w-full sm:w-auto min-h-[44px]"
+              title="Download Purchase History PDF"
+            >
+              <Download className="h-4 w-4" />
+              <span>Export PDF</span>
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => navigate('/purchases/new')}
+              className="gap-2 w-full sm:w-auto min-h-[44px]"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Purchase</span>
+            </Button>
+          </div>
         }
       />
 

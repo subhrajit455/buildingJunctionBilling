@@ -93,6 +93,7 @@ export default function Ledgers() {
 
   const [toastMessage, setToastMessage] = useState(null);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
+  const [downloadingListPDF, setDownloadingListPDF] = useState(false);
   const [ledgerSort, setLedgerSort] = useState('asc'); // 'asc' = Sequential Flow (Oldest First), 'desc' = Newest First
 
   // Business settings for print & PDF header
@@ -367,6 +368,287 @@ export default function Ledgers() {
     }
   };
 
+  const handleDownloadPartyListPDF = async (partyType) => {
+    const isSupplier = partyType === 'supplier';
+    const activeSearch = isSupplier ? debouncedSupplierSearch : debouncedCustomerSearch;
+    const fallbackList = isSupplier ? suppliers : customers;
+
+    setDownloadingListPDF(true);
+    try {
+      let partyList = fallbackList;
+      try {
+        const endpoint = isSupplier ? '/suppliers' : '/customers';
+        const res = await api.get(endpoint, {
+          params: { search: activeSearch, limit: 1000 },
+        });
+        if (Array.isArray(res.data?.data)) {
+          partyList = res.data.data;
+        }
+      } catch {
+        // Fallback to currently loaded list
+      }
+
+      if (!partyList || partyList.length === 0) {
+        setToastMessage({
+          type: 'warning',
+          message: `No ${isSupplier ? 'suppliers' : 'customers'} available to export.`,
+        });
+        return;
+      }
+
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+
+      const doc = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+      });
+
+      const primaryColor = [194, 65, 12]; // #C2410C
+      const darkColor = [15, 23, 42];     // #0F172A
+      const mutedColor = [100, 116, 139]; // #64748B
+      const dangerColor = [185, 28, 28];  // #B91C1C
+      const successColor = [21, 128, 61]; // #15803D
+
+      const formatRs = (val) =>
+        `Rs. ${new Intl.NumberFormat('en-IN', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }).format(Math.abs(Number(val) || 0))}`;
+
+      // 1. Business Header & Brand Logo
+      let logoData = null;
+      try {
+        logoData = await loadLogoBase64(logoUrl);
+      } catch {
+        // Fallback without logo
+      }
+
+      const hasLogo = !!logoData;
+      const logoW = 15.5;
+      const logoH = 13;
+      const logoX = 14;
+      const logoY = 13.5;
+      const textX = hasLogo ? logoX + logoW + 3.5 : 14;
+
+      if (hasLogo) {
+        try {
+          doc.addImage(logoData, 'PNG', logoX, logoY, logoW, logoH);
+        } catch {
+          // ignore if addImage fails
+        }
+      }
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(...darkColor);
+      doc.text(settings.businessName || 'Sibham Enterprises', textX, 17.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.setTextColor(...mutedColor);
+      let y = 21.5;
+      if (settings.address) {
+        doc.text(settings.address, textX, y, { maxWidth: 85 });
+        y += 4;
+      }
+      const contactInfo = [
+        settings.phone ? `Phone: ${settings.phone}` : '',
+        settings.gstin ? `GSTIN: ${settings.gstin}` : '',
+        settings.state ? `State: ${settings.state}` : '',
+      ]
+        .filter(Boolean)
+        .join('  |  ');
+      if (contactInfo) {
+        doc.text(contactInfo, textX, y, { maxWidth: 85 });
+        y += 4.5;
+      }
+
+      // 2. Report Title (Right Header)
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(13);
+      doc.setTextColor(...primaryColor);
+      doc.text(
+        isSupplier ? 'SUPPLIERS BALANCE SUMMARY' : 'CUSTOMERS BALANCE SUMMARY',
+        196,
+        17.5,
+        { align: 'right' }
+      );
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(...mutedColor);
+      doc.text(`Generated: ${formatDate(new Date())}`, 196, 23, { align: 'right' });
+      if (activeSearch) {
+        doc.text(`Filter: "${activeSearch}"`, 196, 27.5, { align: 'right' });
+      }
+
+      // Divider line
+      doc.setDrawColor(226, 232, 240);
+      doc.setLineWidth(0.5);
+      const dividerY = Math.max(y + 2, hasLogo ? logoY + logoH + 4 : 28, 31);
+      doc.line(14, dividerY, 196, dividerY);
+
+      // 3. Summary Totals Box
+      let totalDue = 0;
+      let totalAdvance = 0;
+      partyList.forEach((p) => {
+        const bal = Number(p.currentBalance) || 0;
+        if (bal > 0) totalDue += bal;
+        else if (bal < 0) totalAdvance += Math.abs(bal);
+      });
+      const netBalance = totalDue - totalAdvance;
+
+      const summaryY = dividerY + 4;
+      doc.setFillColor(248, 250, 252);
+      doc.roundedRect(14, summaryY, 182, 16, 2, 2, 'F');
+
+      // Col 1: Total Count
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text(isSupplier ? 'Total Suppliers' : 'Total Customers', 18, summaryY + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(11);
+      doc.setTextColor(...darkColor);
+      doc.text(String(partyList.length), 18, summaryY + 11.5);
+
+      // Col 2: Total Payable / Receivable
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text(isSupplier ? 'Total Payable' : 'Total Receivable', 60, summaryY + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...dangerColor);
+      doc.text(formatRs(totalDue), 60, summaryY + 11.5);
+
+      // Col 3: Total Advance
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text('Total Advance', 110, summaryY + 5.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      doc.setTextColor(...successColor);
+      doc.text(formatRs(totalAdvance), 110, summaryY + 11.5);
+
+      // Col 4: Net Balance
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(...mutedColor);
+      doc.text('Net Balance', 192, summaryY + 5.5, { align: 'right' });
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10.5);
+      if (netBalance > 0) doc.setTextColor(...dangerColor);
+      else if (netBalance < 0) doc.setTextColor(...successColor);
+      else doc.setTextColor(...mutedColor);
+      doc.text(
+        `${formatRs(netBalance)} ${netBalance > 0 ? (isSupplier ? '(Pay)' : '(Rec)') : netBalance < 0 ? '(Adv)' : ''}`,
+        192,
+        summaryY + 11.5,
+        { align: 'right' }
+      );
+
+      // 4. Party Balance Table (matches Left Pane rows)
+      const headColumns = [
+        '#',
+        isSupplier ? 'Supplier Name' : 'Customer Name',
+        'Contact / Location',
+        'Amount',
+        'Status',
+      ];
+
+      const rowStatuses = [];
+      const tableRows = partyList.map((party, idx) => {
+        const balance = Number(party.currentBalance) || 0;
+        const isDue = balance > 0;
+        const isAdvance = balance < 0;
+        const statusLabel = isDue
+          ? isSupplier
+            ? 'PAYABLE'
+            : 'RECEIVABLE'
+          : isAdvance
+          ? 'ADVANCE'
+          : 'SETTLED';
+
+        rowStatuses.push(isDue ? 'due' : isAdvance ? 'adv' : 'settled');
+
+        const subtext = isSupplier
+          ? party.phone || party.gstin || 'No contact'
+          : party.phone || party.gstin || party.state || 'No contact';
+
+        return [
+          idx + 1,
+          party.name || '—',
+          subtext,
+          formatRs(balance),
+          statusLabel,
+        ];
+      });
+
+      autoTable(doc, {
+        startY: summaryY + 20,
+        head: [headColumns],
+        body: tableRows,
+        theme: 'striped',
+        headStyles: {
+          fillColor: darkColor,
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+          fontSize: 8.5,
+          halign: 'left',
+        },
+        columnStyles: {
+          0: { cellWidth: 10, halign: 'center' },
+          1: { cellWidth: 60, fontStyle: 'bold' },
+          2: { cellWidth: 'auto', textColor: mutedColor },
+          3: { cellWidth: 36, halign: 'right', fontStyle: 'bold' },
+          4: { cellWidth: 28, halign: 'right', fontStyle: 'bold', fontSize: 7.5 },
+        },
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 3,
+          textColor: darkColor,
+        },
+        didParseCell: (data) => {
+          if (data.section === 'body' && (data.column.index === 3 || data.column.index === 4)) {
+            const st = rowStatuses[data.row.index];
+            if (st === 'due') {
+              data.cell.styles.textColor = dangerColor;
+            } else if (st === 'adv') {
+              data.cell.styles.textColor = successColor;
+            } else {
+              data.cell.styles.textColor = mutedColor;
+            }
+          }
+          if (data.section === 'head' && (data.column.index === 3 || data.column.index === 4)) {
+            data.cell.styles.halign = 'right';
+          }
+        },
+        margin: { left: 14, right: 14 },
+      });
+
+      const safeDate = new Date().toISOString().split('T')[0];
+      const filename = safePdfName(
+        `${isSupplier ? 'Suppliers' : 'Customers'}-Balance-Summary-${safeDate}.pdf`
+      );
+      await savePdf(doc, filename);
+    } catch (err) {
+      console.error('Party list PDF export error:', err);
+      if (isWebView()) {
+        alert('Could not prepare the file. Please try again.');
+      } else {
+        alert('Could not generate the PDF file. Please try again.');
+      }
+    } finally {
+      setDownloadingListPDF(false);
+    }
+  };
+
   // -------------------------------------------------------------
   // 1. SUPPLIERS DATA
   // -------------------------------------------------------------
@@ -597,8 +879,8 @@ export default function Ledgers() {
           {/* Left Column: Suppliers Directory */}
           <div className={`lg:col-span-4 space-y-4 print:hidden ${mobileView === 'statement' ? 'hidden lg:block' : 'block'}`}>
             <Card className="shadow-xs">
-              <CardHeader className="py-3 px-4">
-                <div className="relative">
+              <CardHeader className="py-3 px-4 flex items-center justify-between gap-2">
+                <div className="relative flex-1">
                   <Input
                     placeholder="Search supplier..."
                     value={supplierSearch}
@@ -608,6 +890,18 @@ export default function Ledgers() {
                   />
                   <Search className="absolute left-2.5 top-3.5 h-3.5 w-3.5 text-muted pointer-events-none" />
                 </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleDownloadPartyListPDF('supplier')}
+                  disabled={downloadingListPDF || suppliers.length === 0}
+                  loading={downloadingListPDF}
+                  className="gap-1.5 px-3 py-2 text-xs flex-shrink-0 min-h-[44px]"
+                  title="Download Suppliers Balance PDF"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>PDF</span>
+                </Button>
               </CardHeader>
               <CardBody className="p-0 max-h-[600px] overflow-y-auto divide-y divide-border">
                 {suppliersLoading ? (
@@ -1038,6 +1332,18 @@ export default function Ledgers() {
                   />
                   <Search className="absolute left-2.5 top-3.5 h-3.5 w-3.5 text-muted pointer-events-none" />
                 </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => handleDownloadPartyListPDF('customer')}
+                  disabled={downloadingListPDF || customers.length === 0}
+                  loading={downloadingListPDF}
+                  className="gap-1.5 px-2.5 py-2 text-xs flex-shrink-0 min-h-[44px]"
+                  title="Download Customers Balance PDF"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>PDF</span>
+                </Button>
                 <Button
                   variant="secondary"
                   size="sm"

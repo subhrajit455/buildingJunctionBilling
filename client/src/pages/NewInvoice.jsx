@@ -14,6 +14,7 @@ import {
   X,
   UserCheck,
   History,
+  FileText,
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatNumber, formatInputDate } from '../utils/format';
@@ -21,10 +22,13 @@ import Card, { CardBody, CardHeader } from '../components/ui/Card';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Button from '../components/ui/Button';
+import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import CustomerModal from '../components/customers/CustomerModal';
 import ProductModal from '../components/products/ProductModal';
 import ManageUnitsModal from '../components/products/ManageUnitsModal';
+import BillAttachmentUploader from '../components/bills/BillAttachmentUploader';
+import BillAttachmentModal from '../components/bills/BillAttachmentModal';
 
 export const COMMON_CONSTRUCTION_UNITS = [
   'pcs',
@@ -93,6 +97,8 @@ export default function NewInvoice() {
   const [paidAmount, setPaidAmount] = useState(0);
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [serverError, setServerError] = useState('');
+  const [billAttachment, setBillAttachment] = useState(null);
+  const [previewAttachment, setPreviewAttachment] = useState(null);
 
   // Product Search State for adding items
   const [productSearch, setProductSearch] = useState('');
@@ -211,6 +217,9 @@ export default function NewInvoice() {
       setInvoiceMode(existingSaleResponse.isHistorical ? 'past' : 'live');
       if (existingSaleResponse.invoiceNo) {
         setCustomInvoiceNo(existingSaleResponse.invoiceNo);
+      }
+      if (existingSaleResponse.billAttachment?.fileUrl) {
+        setBillAttachment(existingSaleResponse.billAttachment);
       }
 
       if (existingSaleResponse.items?.length > 0) {
@@ -743,6 +752,7 @@ export default function NewInvoice() {
       quotationId: quotationId || undefined,
       isHistorical,
       invoiceNo: isHistorical && customInvoiceNo.trim() ? customInvoiceNo.trim() : undefined,
+      billAttachment: isHistorical ? (billAttachment || null) : undefined,
     };
 
     if (isEditMode) {
@@ -1143,6 +1153,35 @@ export default function NewInvoice() {
             </div>
           </CardBody>
         </Card>
+
+        {/* Original Bill Document / Image Attachment (Optional for Past Bills) */}
+        {isHistorical && (
+          <Card>
+            <CardHeader className="py-3 px-4 bg-slate-50 border-b border-border">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-primary" />
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-text">
+                    Original Bill Attachment (Optional)
+                  </h2>
+                </div>
+                <Badge variant="warning" size="sm" className="text-[10px] font-semibold">
+                  VaisBucket Storage
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardBody className="p-4">
+              <p className="text-xs text-muted mb-3">
+                Upload a photo, scanned copy, or PDF of the physical bill for historical record-keeping. You can view or download it anytime later.
+              </p>
+              <BillAttachmentUploader
+                attachment={billAttachment}
+                onAttachmentChange={(att) => setBillAttachment(att)}
+                onViewAttachment={(att) => setPreviewAttachment(att)}
+              />
+            </CardBody>
+          </Card>
+        )}
 
         {/* Product Search & Line Items */}
         <Card>
@@ -1734,6 +1773,13 @@ export default function NewInvoice() {
           onSaved={handleUnitsSaved}
         />
       )}
+      {/* Bill Attachment Preview Modal */}
+      <BillAttachmentModal
+        isOpen={Boolean(previewAttachment)}
+        onClose={() => setPreviewAttachment(null)}
+        attachment={previewAttachment}
+        invoiceNo={customInvoiceNo || 'DRAFT'}
+      />
     </div>
   );
 }

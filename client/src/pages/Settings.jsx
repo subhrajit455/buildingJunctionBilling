@@ -8,6 +8,7 @@ import {
   Eye,
   EyeOff,
   Building2,
+  Cloud,
 } from 'lucide-react';
 import api from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -29,6 +30,8 @@ export default function Settings() {
   const [state, setState] = useState('Maharashtra');
   const [address, setAddress] = useState('');
   const [phone, setPhone] = useState('');
+  const [vaisBucketApiKey, setVaisBucketApiKey] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
 
   const [businessError, setBusinessError] = useState('');
   const [businessSuccess, setBusinessSuccess] = useState('');
@@ -49,6 +52,7 @@ export default function Settings() {
       setState(settingsResponse.state || 'Maharashtra');
       setAddress(settingsResponse.address || '');
       setPhone(settingsResponse.phone || '');
+      setVaisBucketApiKey(settingsResponse.vaisBucketApiKey || '');
     }
   }, [settingsResponse]);
 
@@ -59,7 +63,7 @@ export default function Settings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['settings'] });
-      setBusinessSuccess('Business details updated successfully.');
+      setBusinessSuccess('Settings updated successfully.');
       setBusinessError('');
     },
     onError: (err) => {
@@ -86,6 +90,7 @@ export default function Settings() {
       state: state.trim(),
       address: address.trim(),
       phone: phone.trim(),
+      vaisBucketApiKey: vaisBucketApiKey.trim(),
     });
   };
 
@@ -274,6 +279,36 @@ export default function Settings() {
                     placeholder="e.g. Shop No. 4, Station Road, Pune, Maharashtra 411001"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
+                  />
+                </div>
+
+                <div className="pt-4 border-t border-border">
+                  <div className="flex items-center gap-2 mb-1">
+                    <Cloud className="w-4 h-4 text-primary" />
+                    <span className="text-sm font-semibold text-text">Cloud Storage (Vais Bucket)</span>
+                  </div>
+                  <p className="text-xs text-muted mb-3">
+                    Used to upload and store past bill attachments (images and PDFs) via Vais Bucket.
+                  </p>
+                  <Input
+                    label="Vais Bucket API Key (Optional)"
+                    id="vaisBucketApiKey"
+                    name="vaisBucketApiKey"
+                    type={showApiKey ? 'text' : 'password'}
+                    placeholder="Enter Vais Bucket API Key"
+                    value={vaisBucketApiKey}
+                    onChange={(e) => setVaisBucketApiKey(e.target.value)}
+                    helperText="Can also be configured in server/.env via VAIS_BUCKET_API_KEY"
+                    rightElement={
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setShowApiKey((prev) => !prev)}
+                        className="text-muted hover:text-text p-1"
+                      >
+                        {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    }
                   />
                 </div>
               </CardBody>

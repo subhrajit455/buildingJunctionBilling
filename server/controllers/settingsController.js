@@ -49,6 +49,8 @@ const updateSettings = async (req, res, next) => {
       settings.state = parsed.data.state || '';
       settings.address = parsed.data.address || '';
       settings.phone = parsed.data.phone || '';
+      if (parsed.data.invoicePrefix !== undefined) settings.invoicePrefix = parsed.data.invoicePrefix;
+      if (parsed.data.vaisBucketApiKey !== undefined) settings.vaisBucketApiKey = parsed.data.vaisBucketApiKey;
     }
 
     await settings.save();

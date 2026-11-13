@@ -6,6 +6,8 @@ const settingsInputSchema = z.object({
   state: z.string().trim().default(''),
   address: z.string().trim().default(''),
   phone: z.string().trim().default(''),
+  invoicePrefix: z.string().trim().optional(),
+  vaisBucketApiKey: z.string().trim().optional(),
 });
 
 module.exports = {

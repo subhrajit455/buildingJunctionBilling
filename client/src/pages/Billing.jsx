@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Receipt, AlertCircle, History, CreditCard, Edit } from 'lucide-react';
+import { Plus, Search, Receipt, AlertCircle, History, CreditCard, Edit, Paperclip } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
 import useDebounce from '../hooks/useDebounce';
@@ -16,6 +16,7 @@ import EmptyState from '../components/ui/EmptyState';
 import ResponsiveList from '../components/ui/ResponsiveList';
 import Pagination from '../components/ui/Pagination';
 import Badge from '../components/ui/Badge';
+import BillAttachmentModal from '../components/bills/BillAttachmentModal';
 
 export default function Billing() {
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export default function Billing() {
   const [paymentNote, setPaymentNote] = useState('');
   const [paymentError, setPaymentError] = useState('');
   const [toastMessage, setToastMessage] = useState(null);
+  const [previewAttachment, setPreviewAttachment] = useState(null);
 
   // Customers Query for the modal
   const { data: customersResponse } = useQuery({
@@ -141,6 +143,23 @@ export default function Billing() {
                 Past Record
               </span>
             )}
+            {inv.billAttachment?.fileUrl && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewAttachment({
+                    attachment: inv.billAttachment,
+                    invoiceNo: inv.invoiceNo,
+                  });
+                }}
+                className="inline-flex items-center gap-0.5 text-primary hover:text-primary-hover bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded px-1.5 py-0.5 text-[11px] font-medium transition cursor-pointer"
+                title="View attached original bill"
+              >
+                <Paperclip className="h-3 w-3" />
+                <span>Bill</span>
+              </button>
+            )}
           </div>
         ),
       },
@@ -218,6 +237,23 @@ export default function Billing() {
                   <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
                     Past Record
                   </span>
+                )}
+                {inv.billAttachment?.fileUrl && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPreviewAttachment({
+                        attachment: inv.billAttachment,
+                        invoiceNo: inv.invoiceNo,
+                      });
+                    }}
+                    className="inline-flex items-center gap-0.5 text-primary hover:text-primary-hover bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded px-1.5 py-0.5 text-[10px] font-medium transition cursor-pointer"
+                    title="View attached original bill"
+                  >
+                    <Paperclip className="h-3 w-3" />
+                    <span>Bill</span>
+                  </button>
                 )}
               </div>
               <span className="text-xs text-muted">{formatDate(inv.date)}</span>
@@ -495,6 +531,14 @@ export default function Billing() {
           onClose={() => setToastMessage(null)}
         />
       )}
+
+      {/* Bill Attachment Preview Modal */}
+      <BillAttachmentModal
+        isOpen={Boolean(previewAttachment)}
+        onClose={() => setPreviewAttachment(null)}
+        attachment={previewAttachment?.attachment}
+        invoiceNo={previewAttachment?.invoiceNo}
+      />
     </div>
   );
 }

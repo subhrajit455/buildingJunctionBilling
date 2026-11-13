@@ -8,7 +8,7 @@ import StockMovement from '../models/StockMovement';
 import LedgerEntry from '../models/LedgerEntry';
 import Counter from '../models/Counter';
 import Quotation from '../models/Quotation';
-import { createSale, updateSale, getSaleById, deleteSale } from '../services/saleService';
+import { createSale, updateSale, getSaleById, deleteSale, attachBillToSale, removeBillAttachment } from '../services/saleService';
 import { recordCustomerPayment, getCustomerLedger, calculateCustomerBalance } from '../services/customerService';
 import { calculateGstTotals } from '../utils/gst';
 
@@ -971,5 +971,60 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     expect(entries[3].balanceAfter).toBe(5000);
 
     expect(ledger.customer.currentBalance).toBe(5000);
+  });
+
+  it('13. Past bill supports optional bill attachment on creation, and attach/remove later', async () => {
+    const customer = await Customer.create({
+      name: 'Attachment Test Customer',
+      phone: '7777766666',
+    });
+
+    // 1. Create a past bill with an attachment
+    const sale = await createSale({
+      customerId: customer._id.toString(),
+      isHistorical: true,
+      items: [
+        {
+          productName: 'Old Bricks',
+          unit: 'pcs',
+          quantity: 1000,
+          rate: 10,
+          gstRate: 0,
+        },
+      ],
+      billAttachment: {
+        fileId: 'vais_file_123',
+        fileName: 'old_bill.pdf',
+        fileUrl: 'https://apibucket.vais.co.in/uploads/old_bill.pdf',
+        fileType: 'document',
+        mimeType: 'application/pdf',
+        size: 102400,
+      },
+    });
+
+    expect(sale.isHistorical).toBe(true);
+    expect(sale.billAttachment).toBeDefined();
+    expect(sale.billAttachment.fileId).toBe('vais_file_123');
+    expect(sale.billAttachment.fileName).toBe('old_bill.pdf');
+    expect(sale.billAttachment.fileUrl).toBe('https://apibucket.vais.co.in/uploads/old_bill.pdf');
+
+    // 2. Remove attachment later
+    const withoutAttachment = await removeBillAttachment(sale._id.toString());
+    expect(withoutAttachment.billAttachment.fileId).toBe('');
+    expect(withoutAttachment.billAttachment.fileUrl).toBe('');
+
+    // 3. Attach new bill later
+    const reAttached = await attachBillToSale(sale._id.toString(), {
+      fileId: 'vais_file_456',
+      fileName: 'scanned_receipt.jpg',
+      fileUrl: 'https://apibucket.vais.co.in/uploads/scanned_receipt.jpg',
+      fileType: 'image',
+      mimeType: 'image/jpeg',
+      size: 204800,
+    });
+
+    expect(reAttached.billAttachment.fileId).toBe('vais_file_456');
+    expect(reAttached.billAttachment.fileName).toBe('scanned_receipt.jpg');
+    expect(reAttached.billAttachment.fileType).toBe('image');
   });
 });

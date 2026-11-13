@@ -16,14 +16,19 @@ import {
   CreditCard,
   ShieldCheck,
   Edit,
+  Eye,
+  Paperclip,
 } from 'lucide-react';
 import html2canvas from 'html2canvas-pro';
 import api from '../lib/api';
 import { formatCurrency, formatDate, numberToWords } from '../utils/format';
 import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
 import Button from '../components/ui/Button';
+import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import Modal from '../components/ui/Modal';
+import BillAttachmentUploader from '../components/bills/BillAttachmentUploader';
+import BillAttachmentModal from '../components/bills/BillAttachmentModal';
 import logoUrl from '../assets/logo.png';
 
 export default function InvoiceDetail() {
@@ -34,6 +39,31 @@ export default function InvoiceDetail() {
   const [downloadingPDF, setDownloadingPDF] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [isViewAttachmentOpen, setIsViewAttachmentOpen] = useState(false);
+
+  // Attach bill mutation (upload later)
+  const attachBillMutation = useMutation({
+    mutationFn: async (attachmentData) => {
+      const res = await api.post(`/sales/${id}/attachment`, attachmentData);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sale', id] });
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+    },
+  });
+
+  // Remove bill attachment mutation
+  const removeBillMutation = useMutation({
+    mutationFn: async () => {
+      const res = await api.delete(`/sales/${id}/attachment`);
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['sale', id] });
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+    },
+  });
 
   // Fetch sale invoice
   const {
@@ -244,6 +274,19 @@ export default function InvoiceDetail() {
         </Button>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto [&>button]:flex-1 [&>button]:sm:flex-none">
+          {sale.isHistorical && sale.billAttachment?.fileUrl && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setIsViewAttachmentOpen(true)}
+              className="gap-2 shadow-sm min-h-[44px] text-primary hover:text-primary-hover border-primary/30"
+              title="View original past bill image/document"
+            >
+              <Paperclip className="h-4 w-4 text-primary" />
+              <span>Original Bill</span>
+            </Button>
+          )}
+
           {!isWebView() && (
             <Button
               variant="secondary"
@@ -612,6 +655,50 @@ export default function InvoiceDetail() {
         </div>
       </div>
       </div>
+
+      {/* Past Bill Attachment Card (Shown only for Historical / Past Bills) */}
+      {sale.isHistorical && (
+        <div className="print:hidden rounded-xl border border-border bg-surface p-5 shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-primary" />
+              <div>
+                <h3 className="text-sm font-bold text-text">
+                  Original Past Bill Document / Image
+                </h3>
+                <p className="text-xs text-muted">
+                  Scanned receipt, physical bill photo, or PDF stored securely on VaisBucket.
+                </p>
+              </div>
+            </div>
+            <Badge variant="warning" size="sm" className="self-start sm:self-auto text-[10px] font-semibold">
+              VaisBucket Cloud
+            </Badge>
+          </div>
+
+          <BillAttachmentUploader
+            attachment={sale.billAttachment?.fileUrl ? sale.billAttachment : null}
+            onAttachmentChange={(newAttachment) => {
+              if (newAttachment) {
+                attachBillMutation.mutate(newAttachment);
+              } else {
+                removeBillMutation.mutate();
+              }
+            }}
+            onViewAttachment={() => setIsViewAttachmentOpen(true)}
+            disabled={attachBillMutation.isPending || removeBillMutation.isPending}
+          />
+        </div>
+      )}
+
+      {/* Bill Attachment Preview Modal */}
+      <BillAttachmentModal
+        isOpen={isViewAttachmentOpen}
+        onClose={() => setIsViewAttachmentOpen(false)}
+        attachment={sale.billAttachment}
+        invoiceNo={sale.invoiceNo}
+      />
+
       {/* Delete Confirmation Modal */}
       <Modal
         isOpen={isDeleteModalOpen}

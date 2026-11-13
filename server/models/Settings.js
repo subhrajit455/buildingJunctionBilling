@@ -33,6 +33,11 @@ const settingsSchema = new mongoose.Schema(
       trim: true,
       default: 'INV-',
     },
+    vaisBucketApiKey: {
+      type: String,
+      trim: true,
+      default: '',
+    },
   },
   {
     timestamps: true,

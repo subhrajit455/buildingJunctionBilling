@@ -170,6 +170,15 @@ const saleSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    billAttachment: {
+      fileId: { type: String, default: '' },
+      fileName: { type: String, default: '' },
+      fileUrl: { type: String, default: '' },
+      fileType: { type: String, default: '' },
+      mimeType: { type: String, default: '' },
+      size: { type: Number, default: 0 },
+      uploadedAt: { type: Date, default: null },
+    },
   },
   {
     timestamps: true,

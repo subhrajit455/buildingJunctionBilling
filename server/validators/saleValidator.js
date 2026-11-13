@@ -17,8 +17,21 @@ const paymentRecordSchema = z.object({
   note: z.string().trim().default(''),
 });
 
+const billAttachmentSchema = z.object({
+  fileId: z.string().optional().default(''),
+  fileName: z.string().optional().default(''),
+  fileUrl: z.string().optional().default(''),
+  fileType: z.string().optional().default(''),
+  mimeType: z.string().optional().default(''),
+  size: z.coerce.number().optional().default(0),
+  uploadedAt: z.string().or(z.date()).optional().nullable(),
+}).optional().nullable();
+
 const saleInputSchema = z.object({
   customerId: z.string().min(1, 'Customer is required'),
+  customerName: z.string().trim().optional(),
+  customerPhone: z.string().trim().optional(),
+  customerAddress: z.string().trim().optional(),
   invoiceNo: z.string().trim().optional(),
   date: z.string().or(z.date()).optional(),
   items: z.array(saleItemInputSchema).min(1, 'Invoice must have at least one line item'),
@@ -28,6 +41,7 @@ const saleInputSchema = z.object({
   notes: z.string().trim().default(''),
   quotationId: z.string().optional().nullable(),
   isHistorical: z.boolean().optional().default(false),
+  billAttachment: billAttachmentSchema,
 });
 
 module.exports = {

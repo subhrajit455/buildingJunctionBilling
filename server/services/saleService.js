@@ -10,6 +10,7 @@ const { generateInvoiceNo } = require('../utils/counter');
 const { calculateGstTotals } = require('../utils/gst');
 const { round, roundBaseQty } = require('../utils/money');
 const { parseTransactionDate } = require('../utils/date');
+const { deleteFromVaisBucket } = require('./vaisBucketService');
 const customerService = require('./customerService');
 
 const escapeRegex = (text) => text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -294,6 +295,7 @@ const createSale = async (data) => {
           paymentMode: paymentsList[0]?.paymentMode || data.paymentMode || 'Cash',
           payments: paymentsList,
           notes: data.notes || '',
+          billAttachment: data.billAttachment || undefined,
         },
       ],
       { session }
@@ -732,6 +734,9 @@ const updateSale = async (id, data) => {
     sale.dueAmount = dueAmount;
     sale.paymentMode = paidAmount > 0 ? data.paymentMode || 'Cash' : 'Cash';
     sale.notes = data.notes !== undefined ? data.notes : sale.notes;
+    if (data.billAttachment !== undefined) {
+      sale.billAttachment = data.billAttachment;
+    }
     sale.payments = paidAmount > 0 ? [
       {
         amount: paidAmount,
@@ -826,6 +831,11 @@ const deleteSale = async (id) => {
     // 6. Recalculate customer ledger after sale deletion
     await customerService.recalculateCustomerLedger(sale.customer, session);
 
+    // Clean up bill attachment in background if exists
+    if (sale.billAttachment?.fileId) {
+      deleteFromVaisBucket(sale.billAttachment.fileId).catch(() => {});
+    }
+
     await session.commitTransaction();
     return { success: true, invoiceNo: sale.invoiceNo };
   } catch (error) {
@@ -836,10 +846,76 @@ const deleteSale = async (id) => {
   }
 };
 
+/**
+ * Attaches or replaces a bill attachment for a sale.
+ *
+ * @param {string} saleId
+ * @param {Object} attachmentData
+ * @returns {Promise<Object>}
+ */
+const attachBillToSale = async (saleId, attachmentData) => {
+  const sale = await Sale.findById(saleId);
+  if (!sale) {
+    throw new Error('Invoice not found');
+  }
+
+  // If replacing an existing file, clean up the old file
+  const oldFileId = sale.billAttachment?.fileId;
+  if (oldFileId && oldFileId !== attachmentData.fileId) {
+    deleteFromVaisBucket(oldFileId).catch(() => {});
+  }
+
+  sale.billAttachment = {
+    fileId: attachmentData.fileId || '',
+    fileName: attachmentData.fileName || attachmentData.name || '',
+    fileUrl: attachmentData.fileUrl || attachmentData.url || '',
+    fileType: attachmentData.fileType || '',
+    mimeType: attachmentData.mimeType || '',
+    size: attachmentData.size || 0,
+    uploadedAt: attachmentData.uploadedAt ? new Date(attachmentData.uploadedAt) : new Date(),
+  };
+
+  await sale.save();
+  return sale;
+};
+
+/**
+ * Removes the bill attachment from a sale.
+ *
+ * @param {string} saleId
+ * @returns {Promise<Object>}
+ */
+const removeBillAttachment = async (saleId) => {
+  const sale = await Sale.findById(saleId);
+  if (!sale) {
+    throw new Error('Invoice not found');
+  }
+
+  const fileId = sale.billAttachment?.fileId;
+  if (fileId) {
+    deleteFromVaisBucket(fileId).catch(() => {});
+  }
+
+  sale.billAttachment = {
+    fileId: '',
+    fileName: '',
+    fileUrl: '',
+    fileType: '',
+    mimeType: '',
+    size: 0,
+    uploadedAt: null,
+  };
+
+  await sale.save();
+  return sale;
+};
+
 module.exports = {
   createSale,
   updateSale,
   getSales,
   getSaleById,
   deleteSale,
+  attachBillToSale,
+  removeBillAttachment,
 };

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const {
   createSale,
+  updateSale,
   getSales,
   getSaleById,
   deleteSale,
@@ -28,6 +29,7 @@ router.route('/')
 
 router.route('/:id')
   .get(getSaleById)
+  .put(updateSale)
   .delete(deleteSale);
 
 module.exports = router;

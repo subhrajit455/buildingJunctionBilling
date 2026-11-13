@@ -114,7 +114,7 @@ const purchaseSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['active', 'cancelled'],
+      enum: ['active', 'cancelled', 'archived'],
       default: 'active',
       index: true,
     },

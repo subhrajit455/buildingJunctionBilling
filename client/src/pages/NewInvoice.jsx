@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -16,11 +16,12 @@ import {
   History,
 } from 'lucide-react';
 import api from '../lib/api';
-import { formatCurrency, formatNumber } from '../utils/format';
+import { formatCurrency, formatNumber, formatInputDate } from '../utils/format';
 import Card, { CardBody, CardHeader } from '../components/ui/Card';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Button from '../components/ui/Button';
+import Spinner from '../components/ui/Spinner';
 import CustomerModal from '../components/customers/CustomerModal';
 import ProductModal from '../components/products/ProductModal';
 import ManageUnitsModal from '../components/products/ManageUnitsModal';
@@ -41,9 +42,21 @@ export const COMMON_CONSTRUCTION_UNITS = [
 ];
 
 export default function NewInvoice() {
+  const { id } = useParams();
+  const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+
+  // Query existing sale for edit mode
+  const { data: existingSaleResponse, isLoading: isSaleLoading } = useQuery({
+    queryKey: ['sale', id],
+    queryFn: async () => {
+      const res = await api.get(`/sales/${id}`);
+      return res.data?.data;
+    },
+    enabled: isEditMode,
+  });
 
   const searchParams = new URLSearchParams(location.search);
   const modeParam = searchParams.get('mode');
@@ -73,6 +86,7 @@ export default function NewInvoice() {
   const [customerSearch, setCustomerSearch] = useState('');
   const [isCustomerSearchOpen, setIsCustomerSearchOpen] = useState(false);
   const customerDropdownRef = useRef(null);
+  const isInitializedRef = useRef(false);
 
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
@@ -175,6 +189,53 @@ export default function NewInvoice() {
       }
     }
   }, [sourceQuotation, allProducts]);
+
+  // Pre-fill fields if opened in edit mode (runs once upon initial fetch)
+  useEffect(() => {
+    if (existingSaleResponse && !isInitializedRef.current) {
+      isInitializedRef.current = true;
+      if (existingSaleResponse.customer?._id || existingSaleResponse.customer) {
+        setCustomerId(existingSaleResponse.customer?._id || existingSaleResponse.customer);
+      }
+      const custName =
+        existingSaleResponse.customerSnapshot?.name ||
+        existingSaleResponse.customer?.name ||
+        '';
+      setCustomerSearch(custName);
+      if (existingSaleResponse.date) {
+        setDate(formatInputDate(existingSaleResponse.date));
+      }
+      setNotes(existingSaleResponse.notes || '');
+      setPaidAmount(existingSaleResponse.paidAmount ?? 0);
+      setPaymentMode(existingSaleResponse.paymentMode || 'Cash');
+      setInvoiceMode(existingSaleResponse.isHistorical ? 'past' : 'live');
+      if (existingSaleResponse.invoiceNo) {
+        setCustomInvoiceNo(existingSaleResponse.invoiceNo);
+      }
+
+      if (existingSaleResponse.items?.length > 0) {
+        const loadedItems = existingSaleResponse.items.map((it) => {
+          const prod = allProducts.find(
+            (p) => p._id.toString() === (it.product?._id || it.product || it.productId)?.toString()
+          );
+          return {
+            rowId: Math.random(),
+            productDoc: prod || null,
+            productId: it.product?._id || it.product || it.productId || '',
+            productName: it.productName || prod?.name || '',
+            hsn: it.hsn || prod?.hsn || '',
+            baseUnit: prod?.baseUnit || it.unit || 'pcs',
+            unit: it.unit || 'pcs',
+            factor: it.factor || 1,
+            quantity: it.quantity,
+            rate: it.rate,
+            gstRate: it.gstRate ?? prod?.gstRate ?? 18,
+          };
+        });
+        setItems(loadedItems);
+      }
+    }
+  }, [existingSaleResponse, allProducts]);
 
   // Fetch Business Settings (for state comparison)
   const { data: settingsData } = useQuery({
@@ -616,6 +677,32 @@ export default function NewInvoice() {
     },
   });
 
+  // Mutation to update sale in edit mode
+  const updateSaleMutation = useMutation({
+    mutationFn: async (payload) => {
+      const res = await api.put(`/sales/${id}`, payload);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['sales'] });
+      queryClient.invalidateQueries({ queryKey: ['sale', id] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['customer-ledger'] });
+      queryClient.invalidateQueries({ queryKey: ['ledgers'] });
+
+      navigate(`/billing/${id}`);
+    },
+    onError: (err) => {
+      setServerError(
+        err.response?.data?.message || err.message || 'Failed to update sale invoice'
+      );
+    },
+  });
+
+  const isSubmitting = createSaleMutation.isPending || updateSaleMutation.isPending;
+
   const handleSaveInvoice = (e) => {
     e.preventDefault();
     setServerError('');
@@ -639,6 +726,7 @@ export default function NewInvoice() {
 
     const payload = {
       customerId,
+      customerName: customerSearch.trim() || selectedCustomer?.name || undefined,
       date,
       items: validItems.map((it) => ({
         productId: it.productId || undefined,
@@ -657,8 +745,20 @@ export default function NewInvoice() {
       invoiceNo: isHistorical && customInvoiceNo.trim() ? customInvoiceNo.trim() : undefined,
     };
 
-    createSaleMutation.mutate(payload);
+    if (isEditMode) {
+      updateSaleMutation.mutate(payload);
+    } else {
+      createSaleMutation.mutate(payload);
+    }
   };
+
+  if (isEditMode && isSaleLoading) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <Spinner size="lg" className="text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6 pb-12">
@@ -668,17 +768,23 @@ export default function NewInvoice() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate('/billing')}
+            onClick={() => navigate(isEditMode ? `/billing/${id}` : '/billing')}
             className="text-muted hover:text-text p-1.5"
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-text">
-              {isHistorical ? 'Record Past Customer Bill' : 'New GST Invoice'}
+              {isEditMode
+                ? `Edit Invoice ${existingSaleResponse?.invoiceNo || ''}`
+                : isHistorical
+                ? 'Record Past Customer Bill'
+                : 'New GST Invoice'}
             </h1>
             <p className="text-sm text-muted">
-              {isHistorical
+              {isEditMode
+                ? 'Modify line items, quantities, pricing, or payment details.'
+                : isHistorical
                 ? 'Record past customer transactions from physical registers without deducting warehouse inventory.'
                 : 'Select customer, add products, verify tax split, and save.'}
             </p>
@@ -686,8 +792,8 @@ export default function NewInvoice() {
         </div>
       </div>
 
-      {/* Mode Switcher Tabs (Hidden when converting from quotation) */}
-      {!isQuotationConversion && (
+      {/* Mode Switcher Tabs (Hidden when converting from quotation or editing) */}
+      {!isQuotationConversion && !isEditMode && (
         <div className="flex rounded-lg border border-border bg-white p-1 gap-1 shadow-xs max-w-xl">
           <button
             type="button"
@@ -761,42 +867,93 @@ export default function NewInvoice() {
               <div className="sm:col-span-2">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-sm font-medium text-text">
-                    Customer <span className="text-danger">*</span>
+                    Customer / Owner <span className="text-danger">*</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCustomerModalInitialName(customerSearch.trim());
-                      setIsCustomerModalOpen(true);
-                    }}
-                    className="text-xs font-semibold text-primary hover:text-primary-hover flex items-center gap-1"
-                  >
-                    <UserPlus className="h-3 w-3" />
-                    <span>+ Add Customer</span>
-                  </button>
+                  {!isEditMode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomerModalInitialName(customerSearch.trim());
+                        setIsCustomerModalOpen(true);
+                      }}
+                      className="text-xs font-semibold text-primary hover:text-primary-hover flex items-center gap-1"
+                    >
+                      <UserPlus className="h-3 w-3" />
+                      <span>+ Add Customer</span>
+                    </button>
+                  )}
                 </div>
 
                 <div ref={customerDropdownRef} className="relative">
-                  {selectedCustomer ? (
-                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-slate-50/80">
-                      <div className="min-w-0 flex-1">
+                  {isEditMode ? (
+                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-slate-100/75">
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-text text-sm truncate">
-                            {selectedCustomer.name}
+                          <p className="font-bold text-text text-sm">
+                            {customerSearch || selectedCustomer?.name || existingSaleResponse?.customerSnapshot?.name || existingSaleResponse?.customer?.name || 'Customer'}
+                          </p>
+                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                            Read Only
                           </span>
-                          <span className="text-xs text-muted">
-                            ({selectedCustomer.state || 'Local / Intra-state'})
-                          </span>
-                          {selectedCustomer.gstin && (
+                          {(selectedCustomer?.gstin || existingSaleResponse?.customerSnapshot?.gstin) && (
                             <span className="text-[11px] font-mono bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded">
-                              {selectedCustomer.gstin}
+                              GSTIN: {selectedCustomer?.gstin || existingSaleResponse?.customerSnapshot?.gstin}
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted mt-1">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                          {(selectedCustomer?.phone || existingSaleResponse?.customerSnapshot?.phone) && (
+                            <span>Phone: <strong>{selectedCustomer?.phone || existingSaleResponse?.customerSnapshot?.phone}</strong></span>
+                          )}
+                          <span>
+                            State: <strong>{selectedCustomer?.state || existingSaleResponse?.customerSnapshot?.state || 'Local / Intra-state'}</strong>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : selectedCustomer ? (
+                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-slate-50/80">
+                      <div className="min-w-0 flex-1 space-y-2">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                          <div className="flex-1">
+                            <input
+                              type="text"
+                              value={customerSearch || selectedCustomer.name}
+                              onChange={(e) => setCustomerSearch(e.target.value)}
+                              placeholder="Customer / Owner Name"
+                              className="w-full font-bold text-text text-sm rounded border border-slate-300 bg-white px-2.5 py-1.5 focus:border-primary focus:outline-none"
+                              title="Customer / Owner Name (editable)"
+                              required
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {selectedCustomer.gstin && (
+                              <span className="text-[11px] font-mono bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded">
+                                {selectedCustomer.gstin}
+                              </span>
+                            )}
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => {
+                                setCustomerId('');
+                                setCustomerSearch('');
+                                setIsCustomerSearchOpen(true);
+                              }}
+                              className="text-xs h-8 px-2.5 whitespace-nowrap"
+                            >
+                              Switch Customer
+                            </Button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                           {selectedCustomer.phone && (
                             <span>Phone: <strong>{selectedCustomer.phone}</strong></span>
                           )}
+                          <span>
+                            State: <strong>{selectedCustomer.state || 'Local / Intra-state'}</strong>
+                          </span>
                           <span>
                             Balance:{' '}
                             <strong
@@ -818,32 +975,6 @@ export default function NewInvoice() {
                           </span>
                           <span>• Tax: <strong className="text-text">{isInterState ? 'IGST (Inter-state)' : 'CGST + SGST (Intra-state)'}</strong></span>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2 pl-3">
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => {
-                            setCustomerId('');
-                            setCustomerSearch('');
-                            setIsCustomerSearchOpen(true);
-                          }}
-                          className="text-xs h-7 px-2"
-                        >
-                          Change
-                        </Button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCustomerId('');
-                            setCustomerSearch('');
-                          }}
-                          className="text-muted hover:text-danger p-1 rounded transition-colors"
-                          title="Remove selected customer"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
                       </div>
                     </div>
                   ) : (
@@ -985,8 +1116,14 @@ export default function NewInvoice() {
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
+                  disabled={isEditMode}
+                  readOnly={isEditMode}
+                  className={isEditMode ? 'bg-slate-100 cursor-not-allowed text-muted font-medium' : ''}
                   required
                 />
+                {isEditMode && (
+                  <p className="text-[10px] text-muted mt-1">Date is locked in edit mode</p>
+                )}
               </div>
 
               {/* Bill / Invoice No (Historical past records) */}
@@ -1530,11 +1667,15 @@ export default function NewInvoice() {
                 <Button
                   type="submit"
                   variant={isHistorical ? 'warning' : 'primary'}
-                  loading={createSaleMutation.isPending}
-                  disabled={!canSave || createSaleMutation.isPending}
+                  loading={isSubmitting}
+                  disabled={!canSave || isSubmitting}
                   className="w-full sm:w-auto"
                 >
-                  {isHistorical ? 'Save Past Customer Bill' : 'Save & Generate Invoice'}
+                  {isEditMode
+                    ? 'Update Invoice'
+                    : isHistorical
+                    ? 'Save Past Customer Bill'
+                    : 'Save & Generate Invoice'}
                 </Button>
               </div>
             </CardBody>

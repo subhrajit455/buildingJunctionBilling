@@ -10,10 +10,21 @@ const getInventory = async ({
   search,
   category,
   lowStockOnly,
+  status,
+  sortBy,
+  sortOrder,
   page = 1,
   limit = 20,
 }) => {
-  const query = { isActive: true };
+  const query = {};
+
+  if (status === 'archived') {
+    query.isActive = false;
+  } else if (status === 'all') {
+    // Both active and archived
+  } else {
+    query.isActive = true;
+  }
 
   if (category && category !== 'all') {
     query.category = category;
@@ -36,8 +47,22 @@ const getInventory = async ({
   const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
   const skip = (pageNum - 1) * limitNum;
 
+  // Sorting
+  let sortOption = { currentStock: 1, name: 1 };
+  const order = sortOrder === 'desc' || sortOrder === '-1' ? -1 : 1;
+
+  if (sortBy === 'name') {
+    sortOption = { name: order };
+  } else if (sortBy === 'currentStock') {
+    sortOption = { currentStock: order, name: 1 };
+  } else if (sortBy === 'category') {
+    sortOption = { category: order, name: 1 };
+  } else if (sortBy === 'createdAt') {
+    sortOption = { createdAt: order };
+  }
+
   const [products, total] = await Promise.all([
-    Product.find(query).sort({ currentStock: 1, name: 1 }).skip(skip).limit(limitNum).lean(),
+    Product.find(query).sort(sortOption).skip(skip).limit(limitNum).lean(),
     Product.countDocuments(query),
   ]);
 
@@ -61,6 +86,7 @@ const getInventory = async ({
       minStock,
       stockValue,
       isLowStock,
+      isActive: prod.isActive !== false,
       status: currentStock <= 0 ? 'out_of_stock' : isLowStock ? 'low_stock' : 'in_stock',
     };
   });

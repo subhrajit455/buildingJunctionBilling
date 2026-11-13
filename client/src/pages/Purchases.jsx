@@ -1,12 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, ShoppingCart, AlertTriangle } from 'lucide-react';
+import { Plus, ShoppingCart, AlertTriangle, Edit, Search } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
+import useDebounce from '../hooks/useDebounce';
 import PageHeader from '../components/ui/PageHeader';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
+import Input from '../components/ui/Input';
+import Select from '../components/ui/Select';
 import EmptyState from '../components/ui/EmptyState';
 import ResponsiveList from '../components/ui/ResponsiveList';
 import Pagination from '../components/ui/Pagination';
@@ -16,8 +19,20 @@ export default function Purchases() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = parseInt(searchParams.get('page') || '1', 10);
+  const [searchInput, setSearchInput] = useState('');
+  const debouncedSearch = useDebounce(searchInput, 300);
+  const [statusFilter, setStatusFilter] = useState('active');
+  const [sortBy, setSortBy] = useState('date');
+  const [sortOrder, setSortOrder] = useState('desc');
 
-  // Query purchases with pagination
+  // Reset to page 1 on search change
+  useEffect(() => {
+    if (debouncedSearch && page !== 1) {
+      setSearchParams({ page: '1' });
+    }
+  }, [debouncedSearch]);
+
+  // Query purchases with pagination, search, status and sorting
   const {
     data: purchasesResponse,
     isLoading,
@@ -25,9 +40,18 @@ export default function Purchases() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['purchases', page],
+    queryKey: ['purchases', page, debouncedSearch, statusFilter, sortBy, sortOrder],
     queryFn: async () => {
-      const res = await api.get('/purchases', { params: { page, limit: 20 } });
+      const res = await api.get('/purchases', {
+        params: {
+          page,
+          limit: 20,
+          search: debouncedSearch,
+          status: statusFilter,
+          sortBy,
+          sortOrder,
+        },
+      });
       return res.data || {};
     },
   });
@@ -83,17 +107,41 @@ export default function Purchases() {
       {
         header: 'Status',
         accessor: (p) => (
-          <Badge variant={p.status === 'cancelled' ? 'danger' : 'success'} size="sm">
-            {p.status === 'cancelled' ? 'Cancelled' : 'Active'}
+          <Badge
+            variant={p.status === 'cancelled' ? 'danger' : p.status === 'archived' ? 'warning' : 'success'}
+            size="sm"
+          >
+            {p.status === 'cancelled' ? 'Cancelled' : p.status === 'archived' ? 'Archived' : 'Active'}
           </Badge>
         ),
       },
+      {
+        header: 'Actions',
+        align: 'right',
+        accessor: (p) =>
+          p.status !== 'cancelled' ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate(`/purchases/${p._id}/edit`);
+              }}
+              className="p-1 min-h-[32px] text-muted hover:text-text"
+              title="Edit Purchase"
+            >
+              <Edit className="h-4 w-4" />
+            </Button>
+          ) : null,
+      },
     ],
-    []
+    [navigate]
   );
 
   const renderMobileCard = (purchase) => {
     const isCancelled = purchase.status === 'cancelled';
+    const isArchived = purchase.status === 'archived';
+
     return (
       <Card className="hover:border-primary/50 transition-colors shadow-xs">
         <CardBody className="p-3.5 space-y-2.5">
@@ -102,9 +150,28 @@ export default function Purchases() {
               <span className="font-bold text-sm text-text block">{purchase.purchaseNo}</span>
               <span className="text-xs text-muted">{formatDate(purchase.date)}</span>
             </div>
-            <Badge variant={isCancelled ? 'danger' : 'success'} size="sm">
-              {isCancelled ? 'Cancelled' : 'Active'}
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              <Badge
+                variant={isCancelled ? 'danger' : isArchived ? 'warning' : 'success'}
+                size="sm"
+              >
+                {isCancelled ? 'Cancelled' : isArchived ? 'Archived' : 'Active'}
+              </Badge>
+              {!isCancelled && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    navigate(`/purchases/${purchase._id}/edit`);
+                  }}
+                  className="p-1 min-h-[28px] text-muted hover:text-text"
+                  title="Edit Purchase"
+                >
+                  <Edit className="h-3.5 w-3.5" />
+                </Button>
+              )}
+            </div>
           </div>
 
           <div className="text-xs font-medium text-text">
@@ -153,6 +220,63 @@ export default function Purchases() {
           </Button>
         }
       />
+
+      {/* Filter and Sorting Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto flex-1 flex-wrap">
+          {/* Search Box */}
+          <div className="w-full sm:max-w-xs">
+            <Input
+              placeholder="Search by purchase no, invoice ref, or supplier..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              rightElement={<Search className="h-4 w-4 text-muted" />}
+              className="w-full"
+            />
+          </div>
+
+          {/* Status Filter */}
+          <div className="w-full sm:w-44">
+            <Select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setSearchParams({ page: '1' });
+              }}
+              placeholder={null}
+              className="text-xs"
+            >
+              <option value="active">Active Purchases</option>
+              <option value="archived">Archived Purchases</option>
+              <option value="cancelled">Cancelled Purchases</option>
+              <option value="all">All Purchases</option>
+            </Select>
+          </div>
+
+          {/* Sort By */}
+          <div className="w-full sm:w-52">
+            <Select
+              value={`${sortBy}:${sortOrder}`}
+              onChange={(e) => {
+                const [sb, so] = e.target.value.split(':');
+                setSortBy(sb);
+                setSortOrder(so);
+                setSearchParams({ page: '1' });
+              }}
+              placeholder={null}
+              className="text-xs"
+            >
+              <option value="date:desc">Date: Newest First</option>
+              <option value="date:asc">Date: Oldest First</option>
+              <option value="grandTotal:desc">Grand Total: High to Low</option>
+              <option value="grandTotal:asc">Grand Total: Low to High</option>
+              <option value="dueAmount:desc">Balance Due: High to Low</option>
+              <option value="purchaseNo:desc">Purchase No: Z to A</option>
+              <option value="purchaseNo:asc">Purchase No: A to Z</option>
+            </Select>
+          </div>
+        </div>
+      </div>
 
       {/* Content States */}
       {isError ? (

@@ -1,13 +1,14 @@
-import React, { useState, useCallback, useMemo, memo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, ArrowLeft, AlertCircle, ShoppingCart } from 'lucide-react';
 import api from '../lib/api';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatInputDate } from '../utils/format';
 import Card, { CardBody, CardHeader } from '../components/ui/Card';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
 import Button from '../components/ui/Button';
+import Spinner from '../components/ui/Spinner';
 import SupplierModal from '../components/suppliers/SupplierModal';
 import ProductModal from '../components/products/ProductModal';
 import ManageUnitsModal from '../components/products/ManageUnitsModal';
@@ -266,6 +267,8 @@ const PurchaseItemCard = memo(function PurchaseItemCard({
 });
 
 export default function NewPurchase() {
+  const { id } = useParams();
+  const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -300,6 +303,51 @@ export default function NewPurchase() {
       baseUnit: '',
     },
   ]);
+
+  const isInitializedRef = useRef(false);
+
+  // Fetch existing purchase if in edit mode
+  const { data: existingPurchaseResponse, isLoading: isPurchaseLoading } = useQuery({
+    queryKey: ['purchase', id],
+    queryFn: async () => {
+      const res = await api.get(`/purchases/${id}`);
+      return res.data?.data;
+    },
+    enabled: isEditMode,
+  });
+
+  // Populate form on edit (runs only once upon initial fetch)
+  useEffect(() => {
+    if (existingPurchaseResponse && !isInitializedRef.current) {
+      if (existingPurchaseResponse.status === 'cancelled') {
+        setServerError('Cancelled purchases cannot be edited');
+        return;
+      }
+      isInitializedRef.current = true;
+      setSupplierId(existingPurchaseResponse.supplier?._id || existingPurchaseResponse.supplierId || '');
+      if (existingPurchaseResponse.date) {
+        setDate(formatInputDate(existingPurchaseResponse.date));
+      }
+      setSupplierInvoiceNo(existingPurchaseResponse.supplierInvoiceNo || '');
+      setNotes(existingPurchaseResponse.notes || '');
+      setPaidAmount(existingPurchaseResponse.paidAmount ?? 0);
+      setPaymentMode(existingPurchaseResponse.paymentMode || 'Cash');
+
+      if (existingPurchaseResponse.items?.length > 0) {
+        setItems(
+          existingPurchaseResponse.items.map((item, idx) => ({
+            id: idx + 1,
+            productId: item.product?._id || item.product || item.productId,
+            unit: item.unit?.name || item.unit || '',
+            quantity: item.quantity,
+            rate: item.rate,
+            factor: item.unit?.factor || item.factor || 1,
+            baseUnit: item.product?.baseUnit || item.baseUnit || '',
+          }))
+        );
+      }
+    }
+  }, [existingPurchaseResponse]);
 
   // Fetch active Suppliers
   const { data: suppliersResponse, isLoading: suppliersLoading } = useQuery({
@@ -564,6 +612,31 @@ export default function NewPurchase() {
     },
   });
 
+  // Mutation to update purchase
+  const updatePurchaseMutation = useMutation({
+    mutationFn: async (payload) => {
+      const res = await api.put(`/purchases/${id}`, payload);
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['purchase', id] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['suppliers'] });
+      queryClient.invalidateQueries({ queryKey: ['supplier-ledger'] });
+
+      navigate(`/purchases/${id}`);
+    },
+    onError: (err) => {
+      setServerError(
+        err.response?.data?.message || err.message || 'Failed to update purchase'
+      );
+    },
+  });
+
+  const isSubmitting = createPurchaseMutation.isPending || updatePurchaseMutation.isPending;
+
   const handleSavePurchase = (e) => {
     e.preventDefault();
     setServerError('');
@@ -617,8 +690,20 @@ export default function NewPurchase() {
       })),
     };
 
-    createPurchaseMutation.mutate(payload);
+    if (isEditMode) {
+      updatePurchaseMutation.mutate(payload);
+    } else {
+      createPurchaseMutation.mutate(payload);
+    }
   };
+
+  if (isEditMode && isPurchaseLoading) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <Spinner size="lg" className="text-primary" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -629,15 +714,21 @@ export default function NewPurchase() {
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => navigate('/purchases')}
+            onClick={() => navigate(isEditMode ? `/purchases/${id}` : '/purchases')}
             className="p-2 min-h-[44px] min-w-[44px]"
-            aria-label="Back to purchases"
+            aria-label="Back"
           >
             <ArrowLeft className="h-5 w-5 text-muted" />
           </Button>
           <div>
-            <h1 className="text-xl lg:text-2xl font-bold text-text">New Purchase</h1>
-            <p className="text-xs sm:text-sm text-muted">Record inward materials and update inventory stock</p>
+            <h1 className="text-xl lg:text-2xl font-bold text-text">
+              {isEditMode ? 'Edit Purchase' : 'New Purchase'}
+            </h1>
+            <p className="text-xs sm:text-sm text-muted">
+              {isEditMode
+                ? `Update inward record ${existingPurchaseResponse?.purchaseNo || ''}`
+                : 'Record inward materials and update inventory stock'}
+            </p>
           </div>
         </div>
       </div>
@@ -657,33 +748,51 @@ export default function NewPurchase() {
           </CardHeader>
           <CardBody className="space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {/* Supplier Select */}
+              {/* Supplier Select / Read-only in edit mode */}
               <div>
                 <div className="flex items-center justify-between pb-1.5">
                   <label className="block text-sm font-medium text-text">
-                    Supplier <span className="text-danger">*</span>
+                    Supplier / Owner <span className="text-danger">*</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => setIsSupplierModalOpen(true)}
-                    className="text-xs font-semibold text-primary hover:text-primary-hover min-h-[32px] px-1 inline-flex items-center"
-                  >
-                    + Add Supplier
-                  </button>
+                  {!isEditMode && (
+                    <button
+                      type="button"
+                      onClick={() => setIsSupplierModalOpen(true)}
+                      className="text-xs font-semibold text-primary hover:text-primary-hover min-h-[32px] px-1 inline-flex items-center"
+                    >
+                      + Add Supplier
+                    </button>
+                  )}
                 </div>
-                <Select
-                  value={supplierId}
-                  onChange={(e) => setSupplierId(e.target.value)}
-                  placeholder="Select a supplier"
-                  disabled={suppliersLoading}
-                  required
-                >
-                  {suppliers.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name} {s.phone ? `(${s.phone})` : ''}
-                    </option>
-                  ))}
-                </Select>
+                {isEditMode ? (
+                  <div className="p-3 rounded-lg border border-border bg-slate-100/75 min-h-[44px] flex items-center justify-between">
+                    <div>
+                      <p className="font-bold text-text text-sm">
+                        {existingPurchaseResponse?.supplier?.name || suppliers.find((s) => s._id === supplierId)?.name || 'Supplier'}
+                      </p>
+                      {existingPurchaseResponse?.supplier?.phone && (
+                        <p className="text-xs text-muted">Phone: {existingPurchaseResponse.supplier.phone}</p>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                      Read Only
+                    </span>
+                  </div>
+                ) : (
+                  <Select
+                    value={supplierId}
+                    onChange={(e) => setSupplierId(e.target.value)}
+                    placeholder="Select a supplier"
+                    disabled={suppliersLoading}
+                    required
+                  >
+                    {suppliers.map((s) => (
+                      <option key={s._id} value={s._id}>
+                        {s.name} {s.phone ? `(${s.phone})` : ''}
+                      </option>
+                    ))}
+                  </Select>
+                )}
               </div>
 
               {/* Purchase Date */}
@@ -693,8 +802,14 @@ export default function NewPurchase() {
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
+                  disabled={isEditMode}
+                  readOnly={isEditMode}
+                  className={isEditMode ? 'bg-slate-100 cursor-not-allowed text-muted font-medium' : ''}
                   required
                 />
+                {isEditMode && (
+                  <p className="text-[10px] text-muted mt-1">Date is locked in edit mode</p>
+                )}
               </div>
 
               {/* Supplier Invoice No */}
@@ -877,11 +992,11 @@ export default function NewPurchase() {
                 <Button
                   type="submit"
                   variant="primary"
-                  loading={createPurchaseMutation.isPending}
-                  disabled={createPurchaseMutation.isPending}
+                  loading={isSubmitting}
+                  disabled={isSubmitting}
                   className="w-full sm:w-auto min-h-[44px]"
                 >
-                  Save Purchase
+                  {isEditMode ? 'Update Purchase' : 'Save Purchase'}
                 </Button>
               </div>
             </CardBody>
@@ -899,11 +1014,11 @@ export default function NewPurchase() {
           <Button
             type="submit"
             variant="primary"
-            loading={createPurchaseMutation.isPending}
-            disabled={createPurchaseMutation.isPending}
+            loading={isSubmitting}
+            disabled={isSubmitting}
             className="min-h-[44px] px-5"
           >
-            Save Purchase
+            {isEditMode ? 'Update Purchase' : 'Save Purchase'}
           </Button>
         </div>
       </form>

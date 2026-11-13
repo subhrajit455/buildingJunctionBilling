@@ -4,6 +4,8 @@ const {
   getPurchases,
   getPurchaseById,
   createPurchase,
+  updatePurchase,
+  togglePurchaseStatus,
   cancelPurchase,
 } = require('../controllers/purchaseController');
 
@@ -12,8 +14,10 @@ router.route('/')
   .post(createPurchase);
 
 router.route('/:id')
-  .get(getPurchaseById);
+  .get(getPurchaseById)
+  .put(updatePurchase);
 
+router.patch('/:id/status', togglePurchaseStatus);
 router.post('/:id/cancel', cancelPurchase);
 
 module.exports = router;

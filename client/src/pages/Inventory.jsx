@@ -10,6 +10,8 @@ import {
   Save,
   Search,
   Scale,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatNumber } from '../utils/format';
@@ -20,6 +22,7 @@ import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import Modal from '../components/ui/Modal';
 import Input from '../components/ui/Input';
+import Select from '../components/ui/Select';
 import Toast from '../components/ui/Toast';
 import Card, { CardBody } from '../components/ui/Card';
 import ResponsiveList from '../components/ui/ResponsiveList';
@@ -43,14 +46,17 @@ export default function Inventory() {
   const [savingRowId, setSavingRowId] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
+  const [statusFilter, setStatusFilter] = useState('active');
+  const [sortBy, setSortBy] = useState('currentStock');
+  const [sortOrder, setSortOrder] = useState('asc');
   const [toastMessage, setToastMessage] = useState(null);
 
-  // Reset to page 1 on search change
+  // Reset to page 1 on search or filter change
   useEffect(() => {
-    if (debouncedSearch && page !== 1) {
+    if (page !== 1) {
       setSearchParams({ page: '1' });
     }
-  }, [debouncedSearch]);
+  }, [debouncedSearch, statusFilter, sortBy, sortOrder]);
 
   // Fetch Inventory items
   const {
@@ -60,12 +66,41 @@ export default function Inventory() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['inventory', debouncedSearch, page],
+    queryKey: ['inventory', debouncedSearch, statusFilter, sortBy, sortOrder, page],
     queryFn: async () => {
       const res = await api.get('/inventory', {
-        params: { search: debouncedSearch.trim() || undefined, page, limit: 20 },
+        params: {
+          search: debouncedSearch.trim() || undefined,
+          status: statusFilter,
+          sortBy,
+          sortOrder,
+          page,
+          limit: 20,
+        },
       });
       return res.data || {};
+    },
+  });
+
+  // Archive / Activate mutation
+  const toggleStatusMutation = useMutation({
+    mutationFn: async ({ productId, isActive }) => {
+      const res = await api.patch(`/products/${productId}/status`, { isActive });
+      return res.data;
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      setToastMessage({
+        message: data?.message || 'Product status updated',
+        type: 'success',
+      });
+    },
+    onError: (err) => {
+      setToastMessage({
+        message: err.response?.data?.message || err.message || 'Failed to update status',
+        type: 'danger',
+      });
     },
   });
 
@@ -317,15 +352,44 @@ export default function Inventory() {
               size="sm"
               onClick={() => handleOpenAdjust(product)}
               className="gap-1 text-xs px-2"
+              title="Adjust stock"
             >
               <Sliders className="h-3.5 w-3.5" />
               <span>Adjust</span>
+            </Button>
+            <Button
+              variant={product.isActive === false ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() =>
+                toggleStatusMutation.mutate({
+                  productId: product._id,
+                  isActive: product.isActive === false,
+                })
+              }
+              className={`gap-1 text-xs px-2 ${
+                product.isActive === false
+                  ? 'text-success hover:text-success'
+                  : 'text-muted hover:text-danger'
+              }`}
+              title={product.isActive === false ? 'Activate product' : 'Archive product'}
+            >
+              {product.isActive === false ? (
+                <>
+                  <ArchiveRestore className="h-3.5 w-3.5 text-success" />
+                  <span>Activate</span>
+                </>
+              ) : (
+                <>
+                  <Archive className="h-3.5 w-3.5" />
+                  <span>Archive</span>
+                </>
+              )}
             </Button>
           </div>
         ),
       },
     ],
-    [sellingPricesState, savingRowId]
+    [sellingPricesState, savingRowId, toggleStatusMutation]
   );
 
   const renderMobileCard = (product) => {
@@ -417,7 +481,7 @@ export default function Inventory() {
           </div>
 
           {/* Card Action Buttons */}
-          <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
+          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 flex-wrap">
             <Button
               type="button"
               variant="secondary"
@@ -437,6 +501,34 @@ export default function Inventory() {
             >
               <Sliders className="h-4 w-4" />
               <span>Adjust</span>
+            </Button>
+            <Button
+              type="button"
+              variant={product.isActive === false ? 'secondary' : 'ghost'}
+              size="sm"
+              onClick={() =>
+                toggleStatusMutation.mutate({
+                  productId: product._id,
+                  isActive: product.isActive === false,
+                })
+              }
+              className={`flex-1 gap-1.5 text-xs min-h-[44px] ${
+                product.isActive === false
+                  ? 'text-success hover:text-success'
+                  : 'text-muted hover:text-danger'
+              }`}
+            >
+              {product.isActive === false ? (
+                <>
+                  <ArchiveRestore className="h-4 w-4 text-success" />
+                  <span>Activate</span>
+                </>
+              ) : (
+                <>
+                  <Archive className="h-4 w-4" />
+                  <span>Archive</span>
+                </>
+              )}
             </Button>
           </div>
         </CardBody>
@@ -461,17 +553,54 @@ export default function Inventory() {
         description="Real-time stock balances, weighted average acquisition costs (ex. GST), and unit selling prices."
       />
 
-      {/* Search Filter Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="w-full sm:max-w-sm">
-          <Input
-            placeholder="Search inventory by product or HSN..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            rightElement={<Search className="h-4 w-4 text-muted" />}
-            className="w-full"
-          />
+      {/* Search, Status & Sorting Filter Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 flex-wrap">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto flex-1 flex-wrap">
+          <div className="w-full sm:max-w-xs">
+            <Input
+              placeholder="Search inventory by product or HSN..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              rightElement={<Search className="h-4 w-4 text-muted" />}
+              className="w-full"
+            />
+          </div>
+
+          {/* Status Filter */}
+          <div className="w-full sm:w-36">
+            <Select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              placeholder={null}
+              className="text-xs"
+            >
+              <option value="active">Active</option>
+              <option value="archived">Archived</option>
+              <option value="all">All Products</option>
+            </Select>
+          </div>
+
+          {/* Sorting */}
+          <div className="w-full sm:w-48">
+            <Select
+              value={`${sortBy}:${sortOrder}`}
+              onChange={(e) => {
+                const [sb, so] = e.target.value.split(':');
+                setSortBy(sb);
+                setSortOrder(so);
+              }}
+              placeholder={null}
+              className="text-xs"
+            >
+              <option value="currentStock:asc">Stock: Low to High</option>
+              <option value="currentStock:desc">Stock: High to Low</option>
+              <option value="name:asc">Name: A to Z</option>
+              <option value="name:desc">Name: Z to A</option>
+              <option value="createdAt:desc">Newest Added</option>
+            </Select>
+          </div>
         </div>
+
         <div className="text-xs text-muted">
           {pagination.total > 0 ? `${pagination.total} products` : `${inventoryItems.length} products`}
         </div>

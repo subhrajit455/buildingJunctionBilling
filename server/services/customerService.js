@@ -3,6 +3,7 @@ const Customer = require('../models/Customer');
 const LedgerEntry = require('../models/LedgerEntry');
 const Sale = require('../models/Sale');
 const { round } = require('../utils/money');
+const { parseTransactionDate } = require('../utils/date');
 
 const escapeRegex = (text) => text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
 
@@ -63,6 +64,7 @@ const calculateCustomerBalance = async (customerId, session = null) => {
   const match = {
     partyType: 'customer',
     partyId: new mongoose.Types.ObjectId(customerId),
+    refType: { $ne: 'opening' },
   };
 
   const agg = LedgerEntry.aggregate([
@@ -179,7 +181,7 @@ const recordCustomerPayment = async (customerId, { amount, paymentMode = 'Cash',
       throw new Error('Payment amount must be greater than 0');
     }
 
-    const paymentDate = date ? new Date(date) : new Date();
+    const paymentDate = date ? parseTransactionDate(date) : new Date();
 
     // Check balance inside the transaction
     const lastBalance = await calculateCustomerBalance(customer._id, session);
@@ -204,12 +206,14 @@ const recordCustomerPayment = async (customerId, { amount, paymentMode = 'Cash',
       { session }
     );
 
+    const finalBalance = await recalculateCustomerLedger(customer._id, session);
+
     await session.commitTransaction();
 
     return {
       success: true,
       entry,
-      currentBalance: newBalance,
+      currentBalance: finalBalance,
     };
   } catch (error) {
     await session.abortTransaction();
@@ -229,7 +233,7 @@ const reconcileCustomerInvoices = async () => {};
 /**
  * Get customer ledger statement with recalculated chronological running balances.
  */
-const getCustomerLedger = async (customerId, { page, limit } = {}) => {
+const getCustomerLedger = async (customerId, { page, limit, sort = 'desc' } = {}) => {
   const customer = await Customer.findById(customerId).lean();
   if (!customer) {
     throw new Error('Customer not found');
@@ -274,8 +278,8 @@ const getCustomerLedger = async (customerId, { page, limit } = {}) => {
     });
   });
 
-  // Return newest first for display in table
-  const entriesForDisplay = [...entriesWithRunning].reverse();
+  // Return sequential chronological flow if sort === 'asc' (otherwise newest first)
+  const entriesForDisplay = sort === 'asc' ? entriesWithRunning : [...entriesWithRunning].reverse();
   const total = entriesForDisplay.length;
   const pageNum = parseInt(page, 10);
   const limitNum = parseInt(limit, 10) || 30;
@@ -298,6 +302,48 @@ const getCustomerLedger = async (customerId, { page, limit } = {}) => {
   };
 };
 
+/**
+ * Recalculates and saves running balances for all ledger entries of a customer
+ * in strict chronological order starting from opening balance.
+ *
+ * @param {string|mongoose.Types.ObjectId} customerId
+ * @param {mongoose.ClientSession} [session]
+ * @returns {Promise<number>} final balance
+ */
+const recalculateCustomerLedger = async (customerId, session = null) => {
+  const customer = await Customer.findById(customerId).session(session);
+  if (!customer) return 0;
+
+  const entriesQuery = LedgerEntry.find({
+    partyType: 'customer',
+    partyId: customer._id,
+  }).sort({ date: 1, createdAt: 1, _id: 1 });
+
+  if (session) {
+    entriesQuery.session(session);
+  }
+
+  const entries = await entriesQuery;
+  let running = round(customer.openingBalance || 0, 2);
+
+  for (const entry of entries) {
+    if (entry.refType === 'opening') {
+      running = entry.type === 'debit' ? round(entry.amount, 2) : round(-entry.amount, 2);
+    } else if (entry.type === 'debit') {
+      running = round(running + entry.amount, 2);
+    } else {
+      running = round(running - entry.amount, 2);
+    }
+
+    if (entry.balanceAfter !== running) {
+      entry.balanceAfter = running;
+      await entry.save({ session });
+    }
+  }
+
+  return running;
+};
+
 module.exports = {
   createCustomer,
   updateCustomer,
@@ -307,4 +353,5 @@ module.exports = {
   recordCustomerPayment,
   reconcileCustomerInvoices,
   getCustomerLedger,
+  recalculateCustomerLedger,
 };

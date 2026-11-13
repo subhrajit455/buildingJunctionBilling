@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import Button from './Button';
 
 export default function Pagination({
@@ -8,12 +8,14 @@ export default function Pagination({
   onPageChange,
   total = 0,
   limit = 20,
+  onLimitChange,
+  limitOptions = [10, 20, 50, 100],
   className = '',
 }) {
-  if (totalPages <= 1 && total <= limit) return null;
-
   const page = Math.max(1, Number(currentPage) || 1);
   const maxPages = Math.max(1, Number(totalPages) || 1);
+
+  if (total === 0 && maxPages <= 1) return null;
 
   const startItem = total > 0 ? (page - 1) * limit + 1 : 0;
   const endItem = total > 0 ? Math.min(page * limit, total) : 0;
@@ -39,87 +41,130 @@ export default function Pagination({
 
   return (
     <div
-      className={`flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-border mt-4 ${className}`}
+      className={`flex flex-col md:flex-row items-center justify-between gap-3.5 pt-4 border-t border-border mt-4 ${className}`}
       aria-label="Pagination Navigation"
     >
-      {/* Items count on tablet/desktop */}
-      <div className="text-xs text-muted tabular-nums order-2 sm:order-1 text-center sm:text-left">
+      {/* Left side: Items count & optional page size select */}
+      <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 text-xs text-muted tabular-nums">
         {total > 0 ? (
-          <>
+          <div>
             Showing <span className="font-semibold text-text">{startItem}</span> to{' '}
             <span className="font-semibold text-text">{endItem}</span> of{' '}
-            <span className="font-semibold text-text">{total}</span> results
-          </>
+            <span className="font-semibold text-text">{total}</span> entries
+          </div>
         ) : (
           <span>Page {page} of {maxPages}</span>
         )}
+
+        {onLimitChange && (
+          <div className="flex items-center gap-1.5 pl-2 border-l border-border">
+            <span>Rows:</span>
+            <select
+              value={limit}
+              onChange={(e) => onLimitChange(Number(e.target.value))}
+              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-text focus:border-primary focus:outline-none"
+            >
+              {limitOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {/* Navigation Buttons */}
-      <div className="flex items-center gap-1.5 sm:gap-2 order-1 sm:order-2 w-full sm:w-auto justify-between sm:justify-end">
-        {/* Previous Button */}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => onPageChange(page - 1)}
-          disabled={page <= 1}
-          className="min-h-[44px] min-w-[80px] gap-1"
-          aria-label="Go to previous page"
-        >
-          <ChevronLeft className="h-4 w-4" />
-          <span>Prev</span>
-        </Button>
+      {/* Right side: Navigation Controls */}
+      {maxPages > 1 && (
+        <div className="flex items-center gap-1 sm:gap-1.5 w-full md:w-auto justify-center md:justify-end">
+          {/* First Page Button */}
+          {maxPages > 3 && (
+            <button
+              type="button"
+              onClick={() => onPageChange(1)}
+              disabled={page <= 1}
+              className="p-2 min-h-[36px] min-w-[36px] rounded border border-border bg-white text-muted hover:text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              title="First Page"
+              aria-label="First page"
+            >
+              <ChevronsLeft className="h-4 w-4" />
+            </button>
+          )}
 
-        {/* Mobile current page indicator */}
-        <div className="sm:hidden text-xs font-semibold text-text tabular-nums px-2">
-          Page {page} of {maxPages}
-        </div>
+          {/* Previous Button */}
+          <button
+            type="button"
+            onClick={() => onPageChange(page - 1)}
+            disabled={page <= 1}
+            className="flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded border border-border bg-white text-xs font-medium text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            aria-label="Previous page"
+          >
+            <ChevronLeft className="h-4 w-4" />
+            <span className="hidden sm:inline">Prev</span>
+          </button>
 
-        {/* Desktop Page Numbers */}
-        <div className="hidden sm:flex items-center gap-1">
-          {getPageNumbers().map((p, idx) => {
-            if (p === '...') {
+          {/* Mobile Current Page Badge */}
+          <div className="sm:hidden px-3 py-1.5 text-xs font-semibold text-text bg-slate-100 rounded border border-slate-200 tabular-nums">
+            {page} / {maxPages}
+          </div>
+
+          {/* Desktop Page Numbers */}
+          <div className="hidden sm:flex items-center gap-1">
+            {getPageNumbers().map((p, idx) => {
+              if (p === '...') {
+                return (
+                  <span key={`dots-${idx}`} className="px-2 py-1 text-xs text-muted">
+                    ...
+                  </span>
+                );
+              }
+              const isCurrent = p === page;
               return (
-                <span key={`dots-${idx}`} className="px-2 py-1 text-xs text-muted">
-                  ...
-                </span>
+                <button
+                  key={`page-${p}`}
+                  type="button"
+                  onClick={() => onPageChange(p)}
+                  className={`min-h-[36px] min-w-[36px] rounded text-xs font-medium transition-colors tabular-nums ${
+                    isCurrent
+                      ? 'bg-primary text-white font-semibold shadow-xs'
+                      : 'text-text hover:bg-slate-100 border border-transparent'
+                  }`}
+                  aria-current={isCurrent ? 'page' : undefined}
+                  aria-label={`Go to page ${p}`}
+                >
+                  {p}
+                </button>
               );
-            }
-            const isCurrent = p === page;
-            return (
-              <button
-                key={`page-${p}`}
-                type="button"
-                onClick={() => onPageChange(p)}
-                className={`min-h-[36px] min-w-[36px] rounded text-xs font-medium transition-colors tabular-nums ${
-                  isCurrent
-                    ? 'bg-primary text-white font-semibold shadow-xs'
-                    : 'text-text hover:bg-slate-100 border border-transparent'
-                }`}
-                aria-current={isCurrent ? 'page' : undefined}
-                aria-label={`Go to page ${p}`}
-              >
-                {p}
-              </button>
-            );
-          })}
-        </div>
+            })}
+          </div>
 
-        {/* Next Button */}
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => onPageChange(page + 1)}
-          disabled={page >= maxPages}
-          className="min-h-[44px] min-w-[80px] gap-1"
-          aria-label="Go to next page"
-        >
-          <span>Next</span>
-          <ChevronRight className="h-4 w-4" />
-        </Button>
-      </div>
+          {/* Next Button */}
+          <button
+            type="button"
+            onClick={() => onPageChange(page + 1)}
+            disabled={page >= maxPages}
+            className="flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded border border-border bg-white text-xs font-medium text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            aria-label="Next page"
+          >
+            <span className="hidden sm:inline">Next</span>
+            <ChevronRight className="h-4 w-4" />
+          </button>
+
+          {/* Last Page Button */}
+          {maxPages > 3 && (
+            <button
+              type="button"
+              onClick={() => onPageChange(maxPages)}
+              disabled={page >= maxPages}
+              className="p-2 min-h-[36px] min-w-[36px] rounded border border-border bg-white text-muted hover:text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              title="Last Page"
+              aria-label="Last page"
+            >
+              <ChevronsRight className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

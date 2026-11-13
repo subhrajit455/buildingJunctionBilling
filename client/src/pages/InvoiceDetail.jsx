@@ -15,6 +15,7 @@ import {
   Calendar,
   CreditCard,
   ShieldCheck,
+  Edit,
 } from 'lucide-react';
 import html2canvas from 'html2canvas-pro';
 import api from '../lib/api';
@@ -254,6 +255,16 @@ export default function InvoiceDetail() {
               <span>Print Invoice</span>
             </Button>
           )}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => navigate(`/billing/${id}/edit`)}
+            className="gap-2 shadow-sm min-h-[44px]"
+          >
+            <Edit className="h-4 w-4" />
+            <span>Edit Invoice</span>
+          </Button>
+
           <Button
             variant="primary"
             size="sm"
@@ -495,26 +506,6 @@ export default function InvoiceDetail() {
               <div className="rounded-lg bg-slate-50 p-3 text-xs text-muted border border-border">
                 <span className="font-bold text-text block mb-1">Invoice Notes:</span>
                 {sale.notes}
-              </div>
-            )}
-
-            {sale.payments && sale.payments.length > 0 && (
-              <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200 space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                  Date-wise Payments &amp; Advances:
-                </p>
-                <div className="space-y-1.5 text-xs">
-                  {sale.payments.map((p, idx) => (
-                    <div key={idx} className="flex items-center justify-between py-1 border-b border-slate-200/60 last:border-0">
-                      <div>
-                        <span className="font-semibold text-text">{formatDate(p.date)}</span>
-                        <span className="text-muted ml-1.5">({p.paymentMode})</span>
-                        {p.note && <span className="text-muted block text-[11px]">{p.note}</span>}
-                      </div>
-                      <span className="font-bold text-success tabular-nums">{formatCurrency(p.amount)}</span>
-                    </div>
-                  ))}
-                </div>
               </div>
             )}
 

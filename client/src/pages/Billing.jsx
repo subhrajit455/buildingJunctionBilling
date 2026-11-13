@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search, Receipt, AlertCircle, History, CreditCard } from 'lucide-react';
+import { Plus, Search, Receipt, AlertCircle, History, CreditCard, Edit } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
 import useDebounce from '../hooks/useDebounce';
@@ -25,6 +25,8 @@ export default function Billing() {
 
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 300);
+  const [sortBy, setSortBy] = useState('date');
+  const [sortOrder, setSortOrder] = useState('desc');
 
   // Receive Payment / Advance Modal State
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -110,10 +112,10 @@ export default function Billing() {
     error,
     refetch,
   } = useQuery({
-    queryKey: ['sales', debouncedSearch, page],
+    queryKey: ['sales', debouncedSearch, page, sortBy, sortOrder],
     queryFn: async () => {
       const res = await api.get('/sales', {
-        params: { search: debouncedSearch, page, limit: 20 },
+        params: { search: debouncedSearch, page, limit: 20, sortBy, sortOrder },
       });
       return res.data;
     },
@@ -181,8 +183,26 @@ export default function Billing() {
           </span>
         ),
       },
+      {
+        header: 'Actions',
+        align: 'right',
+        accessor: (inv) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={(e) => {
+              e.stopPropagation();
+              navigate(`/billing/${inv._id}/edit`);
+            }}
+            className="p-1 min-h-[32px] text-muted hover:text-text"
+            title="Edit Invoice"
+          >
+            <Edit className="h-4 w-4" />
+          </Button>
+        ),
+      },
     ],
-    []
+    [navigate]
   );
 
   const renderMobileCard = (inv) => {
@@ -202,9 +222,23 @@ export default function Billing() {
               </div>
               <span className="text-xs text-muted">{formatDate(inv.date)}</span>
             </div>
-            <Badge variant={isSettled ? 'success' : 'danger'} size="sm">
-              {isSettled ? 'Settled' : 'Payment Due'}
-            </Badge>
+            <div className="flex items-center gap-1.5">
+              <Badge variant={isSettled ? 'success' : 'danger'} size="sm">
+                {isSettled ? 'Settled' : 'Payment Due'}
+              </Badge>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate(`/billing/${inv._id}/edit`);
+                }}
+                className="p-1 min-h-[28px] text-muted hover:text-text"
+                title="Edit Invoice"
+              >
+                <Edit className="h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
 
           <div className="text-xs text-text">
@@ -275,14 +309,37 @@ export default function Billing() {
       {/* Filter / Search Card */}
       <Card className="shadow-xs">
         <CardBody className="p-3 sm:p-4">
-          <div className="w-full sm:max-w-md">
-            <Input
-              placeholder="Search by invoice number or customer name..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              rightElement={<Search className="h-4 w-4 text-muted" />}
-              className="w-full"
-            />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="w-full sm:max-w-md">
+              <Input
+                placeholder="Search by invoice number or customer name..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                rightElement={<Search className="h-4 w-4 text-muted" />}
+                className="w-full"
+              />
+            </div>
+            <div className="w-full sm:w-52">
+              <Select
+                value={`${sortBy}:${sortOrder}`}
+                onChange={(e) => {
+                  const [sb, so] = e.target.value.split(':');
+                  setSortBy(sb);
+                  setSortOrder(so);
+                  setSearchParams({ page: '1' });
+                }}
+                placeholder={null}
+                className="text-xs"
+              >
+                <option value="date:desc">Date: Newest First</option>
+                <option value="date:asc">Date: Oldest First</option>
+                <option value="grandTotal:desc">Grand Total: High to Low</option>
+                <option value="grandTotal:asc">Grand Total: Low to High</option>
+                <option value="dueAmount:desc">Balance Due: High to Low</option>
+                <option value="invoiceNo:desc">Invoice No: Z to A</option>
+                <option value="invoiceNo:asc">Invoice No: A to Z</option>
+              </Select>
+            </div>
           </div>
         </CardBody>
       </Card>

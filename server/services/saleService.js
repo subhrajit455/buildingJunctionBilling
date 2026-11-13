@@ -9,6 +9,7 @@ const LedgerEntry = require('../models/LedgerEntry');
 const { generateInvoiceNo } = require('../utils/counter');
 const { calculateGstTotals } = require('../utils/gst');
 const { round, roundBaseQty } = require('../utils/money');
+const { parseTransactionDate } = require('../utils/date');
 const customerService = require('./customerService');
 
 const escapeRegex = (text) => text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -177,14 +178,14 @@ const createSale = async (data) => {
     } else {
       invoiceNo = await generateInvoiceNo(session);
     }
-    const saleDate = data.date ? new Date(data.date) : new Date();
+    const saleDate = parseTransactionDate(data.date);
 
     // Parse date-wise payments & advances
     let paymentsList = [];
     if (Array.isArray(data.payments) && data.payments.length > 0) {
       paymentsList = data.payments
         .map((p) => ({
-          date: p.date ? new Date(p.date) : saleDate,
+          date: p.date ? parseTransactionDate(p.date) : saleDate,
           amount: round(Number(p.amount) || 0, 2),
           paymentMode: p.paymentMode || 'Cash',
           note: (p.note || '').trim(),
@@ -363,6 +364,9 @@ const createSale = async (data) => {
       await quotation.save({ session });
     }
 
+    // Ensure all customer ledger entries are chronologically consistent
+    await customerService.recalculateCustomerLedger(customer._id, session);
+
     await session.commitTransaction();
 
     const refreshedSale = await Sale.findById(sale._id).lean();
@@ -378,7 +382,7 @@ const createSale = async (data) => {
 /**
  * Get sales list with pagination and search.
  */
-const getSales = async ({ search = '', page = 1, limit = 20 }) => {
+const getSales = async ({ search = '', sortBy, sortOrder, page = 1, limit = 20 }) => {
   const query = {};
 
   if (search && search.trim()) {
@@ -394,8 +398,22 @@ const getSales = async ({ search = '', page = 1, limit = 20 }) => {
   const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
   const skip = (pageNum - 1) * limitNum;
 
+  // Sorting
+  let sortOption = { createdAt: -1, date: -1 };
+  const order = sortOrder === 'asc' || sortOrder === '1' ? 1 : -1;
+
+  if (sortBy === 'date') {
+    sortOption = { date: order, createdAt: order };
+  } else if (sortBy === 'grandTotal') {
+    sortOption = { grandTotal: order };
+  } else if (sortBy === 'invoiceNo') {
+    sortOption = { invoiceNo: order };
+  } else if (sortBy === 'dueAmount') {
+    sortOption = { dueAmount: order };
+  }
+
   const [sales, total] = await Promise.all([
-    Sale.find(query).sort({ createdAt: -1, date: -1 }).skip(skip).limit(limitNum).lean(),
+    Sale.find(query).sort(sortOption).skip(skip).limit(limitNum).lean(),
     Sale.countDocuments(query),
   ]);
 
@@ -414,11 +432,325 @@ const getSales = async ({ search = '', page = 1, limit = 20 }) => {
  * Get single sale by ID.
  */
 const getSaleById = async (id) => {
-  const sale = await Sale.findById(id).lean();
+  const sale = await Sale.findById(id)
+    .populate('customer', 'name phone email address gstin state')
+    .lean();
   if (!sale) {
     throw new Error('Invoice not found');
   }
   return sale;
+};
+
+/**
+ * Updates an invoice (sale) document with atomic inventory stock
+ * and customer ledger synchronization.
+ *
+ * @param {string} id
+ * @param {Object} data
+ * @returns {Promise<Object>}
+ */
+const updateSale = async (id, data) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const sale = await Sale.findById(id).session(session);
+    if (!sale) {
+      throw new Error('Invoice not found');
+    }
+
+    const oldCustomerId = sale.customer;
+
+    // 1. Validate Customer
+    const customer = await Customer.findById(data.customerId).session(session);
+    if (!customer) {
+      throw new Error('Customer not found');
+    }
+    if (!customer.isActive) {
+      throw new Error(`Customer "${customer.name}" is inactive/archived`);
+    }
+
+    // 2. Fetch business settings to determine business state for GST
+    const settings = await Settings.findOne().session(session).lean();
+    const businessState = settings?.state || '';
+
+    // 3. Revert old stock deduction (unless historical invoice)
+    if (!sale.isHistorical) {
+      for (const oldItem of sale.items) {
+        if (!oldItem.product) continue;
+        const prod = await Product.findById(oldItem.product).session(session);
+        if (prod) {
+          prod.currentStock = round(prod.currentStock + oldItem.baseQty, 4);
+          await prod.save({ session });
+        }
+      }
+
+      // Delete old stock movements linked to this invoice
+      await StockMovement.deleteMany({ refId: sale.invoiceNo, refType: 'sale' }).session(session);
+      await StockMovement.deleteMany({ refId: sale._id, refType: 'sale' }).session(session);
+    }
+
+    // Delete old customer ledger entries linked to this invoice
+    await LedgerEntry.deleteMany({
+      partyType: 'customer',
+      refId: sale._id,
+      refType: { $in: ['sale', 'payment', 'receipt', 'invoice'] },
+    }).session(session);
+
+    // 4. Validate products, units, and check stock availability for new items
+    const productDocsMap = new Map();
+    const productStockNeeded = new Map();
+    const rawItems = [];
+
+    for (const item of data.items) {
+      if (item.productId) {
+        const prodIdStr = item.productId.toString();
+        let product = productDocsMap.get(prodIdStr);
+
+        if (!product) {
+          product = await Product.findById(item.productId).session(session);
+          if (!product) {
+            throw new Error(`Product not found: ${item.productId}`);
+          }
+          if (!product.isActive) {
+            throw new Error(`Product "${product.name}" is inactive/archived`);
+          }
+          productDocsMap.set(prodIdStr, product);
+          productStockNeeded.set(prodIdStr, 0);
+        }
+
+        const productUnit = product.units.find(
+          (u) => u.name.toLowerCase() === (item.unit || '').toLowerCase()
+        );
+        const factor = productUnit ? Number(productUnit.factor) : 1;
+        const quantity = Number(item.quantity);
+        const rate = Number(item.rate);
+
+        if (quantity <= 0) {
+          throw new Error(`Quantity for "${product.name}" must be greater than 0`);
+        }
+        if (rate < 0) {
+          throw new Error(`Rate for "${product.name}" cannot be negative`);
+        }
+
+        const baseQty = roundBaseQty(quantity * factor);
+        productStockNeeded.set(
+          prodIdStr,
+          roundBaseQty(productStockNeeded.get(prodIdStr) + baseQty)
+        );
+
+        const gstRate =
+          item.gstRate !== undefined ? Number(item.gstRate) : product.gstRate;
+
+        rawItems.push({
+          product: product._id,
+          productName: product.name,
+          hsn: product.hsn || '',
+          unit: item.unit || product.baseUnit,
+          factor,
+          quantity,
+          rate,
+          baseQty,
+          gstRate,
+        });
+      } else {
+        // Custom one-off item without productId
+        const quantity = Number(item.quantity);
+        const rate = Number(item.rate);
+        const factor = Number(item.factor) || 1;
+        const baseQty = roundBaseQty(quantity * factor);
+        const gstRate = Number(item.gstRate) || 0;
+
+        rawItems.push({
+          product: null,
+          productName: item.productName || 'Custom Item',
+          hsn: item.hsn || '',
+          unit: item.unit || 'unit',
+          factor,
+          quantity,
+          rate,
+          baseQty,
+          gstRate,
+        });
+      }
+    }
+
+    // 5. Stock check and deduction (skip if historical past record)
+    if (!sale.isHistorical) {
+      for (const [prodIdStr, neededQty] of productStockNeeded.entries()) {
+        const product = productDocsMap.get(prodIdStr);
+        if (product.currentStock < neededQty) {
+          throw new Error(
+            `Insufficient stock for "${product.name}". Available: ${product.currentStock} ${product.baseUnit}, Required: ${neededQty} ${product.baseUnit}`
+          );
+        }
+      }
+
+      // Deduct stock and record StockMovement
+      const invoiceDate = data.date ? parseTransactionDate(data.date) : sale.date;
+      for (const item of rawItems) {
+        if (!item.product) continue;
+        const product = productDocsMap.get(item.product.toString());
+        const newStock = roundBaseQty(product.currentStock - item.baseQty);
+        product.currentStock = newStock;
+        await product.save({ session });
+
+        await StockMovement.create(
+          [
+            {
+              product: product._id,
+              type: 'sale',
+              baseQty: -item.baseQty,
+              stockAfter: newStock,
+              rate: round(item.rate / item.factor, 4),
+              refType: 'sale',
+              refId: sale.invoiceNo || sale._id,
+              note: `Invoice ${sale.invoiceNo}`,
+              date: invoiceDate,
+            },
+          ],
+          { session }
+        );
+      }
+    }
+
+    // 6. Calculate GST breakdown
+    const gstCalc = calculateGstTotals({
+      items: rawItems,
+      customerState: customer.state,
+      businessState,
+    });
+
+    const subtotal = gstCalc.subtotal;
+    const cgst = gstCalc.cgst;
+    const sgst = gstCalc.sgst;
+    const igst = gstCalc.igst;
+    const grandTotal = gstCalc.grandTotal;
+
+    const paidAmount = round(Number(data.paidAmount) || 0, 2);
+    if (paidAmount < 0) {
+      throw new Error('Paid amount cannot be negative');
+    }
+    if (paidAmount > grandTotal) {
+      throw new Error(`Paid amount (₹${paidAmount}) cannot exceed grand total (₹${grandTotal})`);
+    }
+    const dueAmount = round(grandTotal - paidAmount, 2);
+
+    const invoiceDate = data.date ? parseTransactionDate(data.date) : sale.date;
+
+    // 7. Record Customer Ledger Entries on the exact invoice date
+    const debitEntryDate = invoiceDate;
+    await LedgerEntry.create(
+      [
+        {
+          partyType: 'customer',
+          partyId: customer._id,
+          date: debitEntryDate,
+          type: 'debit',
+          amount: grandTotal,
+          refType: 'sale',
+          refId: sale._id,
+          narration: `Invoice ${sale.invoiceNo}`,
+          balanceAfter: 0,
+        },
+      ],
+      { session }
+    );
+
+    if (paidAmount > 0) {
+      const creditEntryDate = new Date(debitEntryDate.getTime() + 10);
+      await LedgerEntry.create(
+        [
+          {
+            partyType: 'customer',
+            partyId: customer._id,
+            date: creditEntryDate,
+            type: 'credit',
+            amount: paidAmount,
+            refType: 'payment',
+            refId: sale._id,
+            narration: `Payment received for ${sale.invoiceNo} via ${data.paymentMode || 'Cash'}`,
+            balanceAfter: 0,
+          },
+        ],
+        { session }
+      );
+    }
+
+    // Recalculate customer running balances chronologically for exact ledger statement
+    await customerService.recalculateCustomerLedger(customer._id, session);
+    if (oldCustomerId && oldCustomerId.toString() !== customer._id.toString()) {
+      await customerService.recalculateCustomerLedger(oldCustomerId, session);
+    }
+
+    // 8. Update Customer name if updated on invoice
+    const finalCustomerName = data.customerName && data.customerName.trim()
+      ? data.customerName.trim()
+      : customer.name;
+    const finalCustomerPhone = data.customerPhone !== undefined
+      ? data.customerPhone.trim()
+      : (customer.phone || '');
+    const finalCustomerAddress = data.customerAddress !== undefined
+      ? data.customerAddress.trim()
+      : (customer.address || '');
+
+    if (finalCustomerName !== customer.name) {
+      customer.name = finalCustomerName;
+      await customer.save({ session });
+    }
+
+    // 9. Update Sale document fields
+    sale.customer = customer._id;
+    sale.customerSnapshot = {
+      name: finalCustomerName,
+      phone: finalCustomerPhone,
+      address: finalCustomerAddress,
+      state: customer.state || '',
+      gstin: customer.gstin || '',
+    };
+    sale.date = invoiceDate;
+    sale.items = gstCalc.items.map((it) => ({
+      product: it.product,
+      productName: it.productName,
+      hsn: it.hsn,
+      unit: it.unit,
+      factor: it.factor,
+      quantity: it.quantity,
+      rate: it.rate,
+      baseQty: it.baseQty,
+      gstRate: it.gstRate,
+      taxableAmount: it.taxableAmount,
+      gstAmount: it.gstAmount,
+      amount: it.amount,
+    }));
+    sale.subtotal = subtotal;
+    sale.cgst = cgst;
+    sale.sgst = sgst;
+    sale.igst = igst;
+    sale.grandTotal = grandTotal;
+    sale.paidAmount = paidAmount;
+    sale.dueAmount = dueAmount;
+    sale.paymentMode = paidAmount > 0 ? data.paymentMode || 'Cash' : 'Cash';
+    sale.notes = data.notes !== undefined ? data.notes : sale.notes;
+    sale.payments = paidAmount > 0 ? [
+      {
+        amount: paidAmount,
+        paymentMode: data.paymentMode || 'Cash',
+        date: invoiceDate,
+        note: `Payment for ${sale.invoiceNo}`
+      }
+    ] : [];
+
+    await sale.save({ session });
+    await session.commitTransaction();
+
+    return sale;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
 };
 
 /**
@@ -491,6 +823,9 @@ const deleteSale = async (id) => {
     // 5. Delete the Sale document
     await Sale.findByIdAndDelete(id).session(session);
 
+    // 6. Recalculate customer ledger after sale deletion
+    await customerService.recalculateCustomerLedger(sale.customer, session);
+
     await session.commitTransaction();
     return { success: true, invoiceNo: sale.invoiceNo };
   } catch (error) {
@@ -503,6 +838,7 @@ const deleteSale = async (id) => {
 
 module.exports = {
   createSale,
+  updateSale,
   getSales,
   getSaleById,
   deleteSale,

@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   Printer,
   Download,
+  ArrowUpDown,
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
@@ -92,6 +93,7 @@ export default function Ledgers() {
 
   const [toastMessage, setToastMessage] = useState(null);
   const [downloadingPDF, setDownloadingPDF] = useState(false);
+  const [ledgerSort, setLedgerSort] = useState('asc'); // 'asc' = Sequential Flow (Oldest First), 'desc' = Newest First
 
   // Business settings for print & PDF header
   const { data: settingsResponse } = useQuery({
@@ -392,11 +394,11 @@ export default function Ledgers() {
     isLoading: supplierLedgerLoading,
     isError: supplierLedgerError,
   } = useQuery({
-    queryKey: ['supplier-ledger', currentSupplierId, supplierPage],
+    queryKey: ['supplier-ledger', currentSupplierId, supplierPage, ledgerSort],
     queryFn: async () => {
       if (!currentSupplierId) return null;
       const res = await api.get(`/suppliers/${currentSupplierId}/ledger`, {
-        params: { page: supplierPage, limit: 30 },
+        params: { page: supplierPage, limit: 30, sort: ledgerSort },
       });
       return res.data;
     },
@@ -412,6 +414,7 @@ export default function Ledgers() {
       queryClient.invalidateQueries({ queryKey: ['supplier-ledger', currentSupplierId] });
       queryClient.invalidateQueries({ queryKey: ['suppliers'] });
       queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 
       setIsSupplierPaymentModalOpen(false);
       setSupplierPaymentAmount('');
@@ -480,11 +483,11 @@ export default function Ledgers() {
     isLoading: customerLedgerLoading,
     isError: customerLedgerError,
   } = useQuery({
-    queryKey: ['customer-ledger', currentCustomerId, customerPage],
+    queryKey: ['customer-ledger', currentCustomerId, customerPage, ledgerSort],
     queryFn: async () => {
       if (!currentCustomerId) return null;
       const res = await api.get(`/customers/${currentCustomerId}/ledger`, {
-        params: { page: customerPage, limit: 30 },
+        params: { page: customerPage, limit: 30, sort: ledgerSort },
       });
       return res.data;
     },
@@ -500,6 +503,7 @@ export default function Ledgers() {
       queryClient.invalidateQueries({ queryKey: ['customer-ledger', currentCustomerId] });
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['sales'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
 
       setIsCustomerPaymentModalOpen(false);
       setCustomerPaymentAmount('');
@@ -778,6 +782,20 @@ export default function Ledgers() {
                         </div>
 
                         <div className="flex items-center gap-2 print:hidden">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setLedgerSort((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                            className="gap-1.5 min-h-[44px]"
+                            title={ledgerSort === 'asc' ? 'Order: Sequential Flow (Oldest First). Click for Newest First' : 'Order: Newest First. Click for Sequential Flow'}
+                          >
+                            <ArrowUpDown className="h-4 w-4" />
+                            <span className="hidden sm:inline">
+                              {ledgerSort === 'asc' ? 'Flow: Oldest' : 'Flow: Newest'}
+                            </span>
+                          </Button>
+
                           {!isWebView() && (
                             <Button
                               type="button"
@@ -1215,6 +1233,20 @@ export default function Ledgers() {
                         </div>
 
                         <div className="flex items-center gap-2 print:hidden">
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setLedgerSort((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+                            className="gap-1.5 min-h-[44px]"
+                            title={ledgerSort === 'asc' ? 'Order: Sequential Flow (Oldest First). Click for Newest First' : 'Order: Newest First. Click for Sequential Flow'}
+                          >
+                            <ArrowUpDown className="h-4 w-4" />
+                            <span className="hidden sm:inline">
+                              {ledgerSort === 'asc' ? 'Flow: Oldest' : 'Flow: Newest'}
+                            </span>
+                          </Button>
+
                           {!isWebView() && (
                             <Button
                               type="button"

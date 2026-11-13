@@ -52,6 +52,7 @@ export default function App() {
             <Route path="purchases" element={<Purchases />} />
             <Route path="purchases/new" element={<NewPurchase />} />
             <Route path="purchases/:id" element={<PurchaseDetail />} />
+            <Route path="purchases/:id/edit" element={<NewPurchase />} />
             <Route path="inventory" element={<Inventory />} />
             <Route path="quotations" element={<Quotations />} />
             <Route path="quotations/new" element={<NewQuotation />} />
@@ -60,6 +61,7 @@ export default function App() {
             <Route path="billing" element={<Billing />} />
             <Route path="billing/new" element={<NewInvoice />} />
             <Route path="billing/:id" element={<InvoiceDetail />} />
+            <Route path="billing/:id/edit" element={<NewInvoice />} />
             <Route path="ledgers" element={<Ledgers />} />
             <Route path="settings" element={<Settings />} />
           </Route>

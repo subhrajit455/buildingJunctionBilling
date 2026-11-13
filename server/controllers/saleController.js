@@ -33,6 +33,8 @@ const getSales = async (req, res, next) => {
   try {
     const result = await saleService.getSales({
       search: req.query.search,
+      sortBy: req.query.sortBy,
+      sortOrder: req.query.sortOrder,
       page: req.query.page,
       limit: req.query.limit,
     });
@@ -60,6 +62,31 @@ const getSaleById = async (req, res, next) => {
   }
 };
 
+// @desc    Update a sale invoice
+// @route   PUT /api/sales/:id
+// @access  Protected
+const updateSale = async (req, res, next) => {
+  try {
+    const parsed = saleInputSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.errors[0]?.message || 'Validation error',
+        errors: parsed.error.errors,
+      });
+    }
+
+    const sale = await saleService.updateSale(req.params.id, parsed.data);
+    res.status(200).json({
+      success: true,
+      message: 'Sale invoice updated successfully',
+      data: sale,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Delete a sale invoice
 // @route   DELETE /api/sales/:id
 // @access  Protected
@@ -77,6 +104,7 @@ const deleteSale = async (req, res, next) => {
 
 module.exports = {
   createSale,
+  updateSale,
   getSales,
   getSaleById,
   deleteSale,

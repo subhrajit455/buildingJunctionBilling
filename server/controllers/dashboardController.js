@@ -47,10 +47,10 @@ const getDashboardStats = async (req, res, next) => {
         },
       ]),
       Product.find({ isActive: true }).select('currentStock minStock avgCost lastPurchaseRate').lean(),
-      Customer.find({ isActive: true }).select('_id openingBalance').lean(),
-      Supplier.find({ isActive: true }).select('_id openingBalance').lean(),
+      Customer.find().select('_id openingBalance isActive').lean(),
+      Supplier.find().select('_id openingBalance isActive').lean(),
       LedgerEntry.aggregate([
-        { $match: { partyType: 'customer' } },
+        { $match: { partyType: 'customer', refType: { $ne: 'opening' } } },
         {
           $group: {
             _id: '$partyId',

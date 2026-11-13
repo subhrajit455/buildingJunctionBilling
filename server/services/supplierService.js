@@ -3,6 +3,7 @@ const Supplier = require('../models/Supplier');
 const LedgerEntry = require('../models/LedgerEntry');
 const Purchase = require('../models/Purchase');
 const { round } = require('../utils/money');
+const { parseTransactionDate } = require('../utils/date');
 
 /**
  * Create a new supplier.
@@ -245,7 +246,7 @@ const recordSupplierPayment = async (supplierId, amount, paymentMode, date, note
       throw new Error('Payment amount must be greater than 0');
     }
 
-    const paymentDate = date ? new Date(date) : new Date();
+    const paymentDate = date ? parseTransactionDate(date) : new Date();
 
     // Ensure opening entry exists if openingBalance != 0
     const entryCount = await LedgerEntry.countDocuments({
@@ -296,18 +297,20 @@ const recordSupplierPayment = async (supplierId, amount, paymentMode, date, note
       { session }
     );
 
+    const finalBalance = await recalculateSupplierLedger(supplier._id, session);
+
     await session.commitTransaction();
 
-    const isOverpayment = newBalance < 0;
+    const isOverpayment = finalBalance < 0;
 
     return {
       success: true,
       entry,
-      currentBalance: newBalance,
+      currentBalance: finalBalance,
       warning: isOverpayment,
       warningMessage: isOverpayment
         ? `Payment exceeds previous balance. Supplier now has an advance balance of ₹${Math.abs(
-            newBalance
+            finalBalance
           )}.`
         : null,
     };
@@ -411,7 +414,7 @@ const getSupplierLedger = async (supplierId, from, to, page, limit, sort = 'asc'
       ? entriesWithRunning[entriesWithRunning.length - 1].balanceAfter
       : rangeOpeningBalance;
 
-  // 4. Return newest first by default (or chronological if sort === 'asc')
+  // 4. Return sequential chronological flow if sort === 'asc' (otherwise newest first)
   const displayEntries = sort === 'asc' ? entriesWithRunning : [...entriesWithRunning].reverse();
   const total = displayEntries.length;
   const pageNum = parseInt(page, 10);
@@ -442,6 +445,48 @@ const getSupplierLedger = async (supplierId, from, to, page, limit, sort = 'asc'
   };
 };
 
+/**
+ * Recalculates and saves running balances for all ledger entries of a supplier
+ * in strict chronological order starting from opening balance.
+ *
+ * @param {string|mongoose.Types.ObjectId} supplierId
+ * @param {mongoose.ClientSession} [session]
+ * @returns {Promise<number>} final balance
+ */
+const recalculateSupplierLedger = async (supplierId, session = null) => {
+  const supplier = await Supplier.findById(supplierId).session(session);
+  if (!supplier) return 0;
+
+  const entriesQuery = LedgerEntry.find({
+    partyType: 'supplier',
+    partyId: supplier._id,
+  }).sort({ date: 1, createdAt: 1, _id: 1 });
+
+  if (session) {
+    entriesQuery.session(session);
+  }
+
+  const entries = await entriesQuery;
+  let running = round(supplier.openingBalance || 0, 2);
+
+  for (const entry of entries) {
+    if (entry.refType === 'opening') {
+      running = entry.type === 'credit' ? round(entry.amount, 2) : round(-entry.amount, 2);
+    } else if (entry.type === 'credit') {
+      running = round(running + entry.amount, 2);
+    } else {
+      running = round(running - entry.amount, 2);
+    }
+
+    if (entry.balanceAfter !== running) {
+      entry.balanceAfter = running;
+      await entry.save({ session });
+    }
+  }
+
+  return running;
+};
+
 module.exports = {
   calculateSupplierBalance,
   createSupplier,
@@ -452,5 +497,6 @@ module.exports = {
   recordSupplierPayment,
   reconcileSupplierPurchases,
   getSupplierLedger,
+  recalculateSupplierLedger,
 };
 

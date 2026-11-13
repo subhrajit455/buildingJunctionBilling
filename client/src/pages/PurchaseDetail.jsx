@@ -10,6 +10,9 @@ import {
   Building2,
   FileText,
   AlertTriangle,
+  Edit,
+  Archive,
+  ArchiveRestore,
 } from 'lucide-react';
 import api from '../lib/api';
 import { formatCurrency, formatDate } from '../utils/format';
@@ -71,6 +74,23 @@ export default function PurchaseDetail() {
       setCancelError(
         err.response?.data?.message || err.message || 'Failed to cancel purchase'
       );
+    },
+  });
+
+  // Toggle Archive / Activate Mutation
+  const toggleStatusMutation = useMutation({
+    mutationFn: async (newStatus) => {
+      const res = await api.patch(`/purchases/${id}/status`, { status: newStatus });
+      return res.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['purchase', id] });
+      queryClient.invalidateQueries({ queryKey: ['purchases'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['inventory'] });
+    },
+    onError: (err) => {
+      alert(err.response?.data?.message || err.message || 'Failed to update purchase status');
     },
   });
 
@@ -137,19 +157,55 @@ export default function PurchaseDetail() {
           )}
 
           {!isCancelled && (
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                setCancelReason('');
-                setCancelError('');
-                setIsCancelModalOpen(true);
-              }}
-              className="gap-1.5 min-h-[44px]"
-            >
-              <XCircle className="h-4 w-4" />
-              <span>Cancel Purchase</span>
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => navigate(`/purchases/${id}/edit`)}
+                className="gap-1.5 min-h-[44px]"
+              >
+                <Edit className="h-4 w-4" />
+                <span>Edit Purchase</span>
+              </Button>
+
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  toggleStatusMutation.mutate(
+                    purchase.status === 'archived' ? 'active' : 'archived'
+                  )
+                }
+                loading={toggleStatusMutation.isPending}
+                className="gap-1.5 min-h-[44px]"
+              >
+                {purchase.status === 'archived' ? (
+                  <>
+                    <ArchiveRestore className="h-4 w-4" />
+                    <span>Activate</span>
+                  </>
+                ) : (
+                  <>
+                    <Archive className="h-4 w-4" />
+                    <span>Archive</span>
+                  </>
+                )}
+              </Button>
+
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  setCancelReason('');
+                  setCancelError('');
+                  setIsCancelModalOpen(true);
+                }}
+                className="gap-1.5 min-h-[44px]"
+              >
+                <XCircle className="h-4 w-4" />
+                <span>Cancel Purchase</span>
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -189,11 +245,11 @@ export default function PurchaseDetail() {
 
             <div className="text-left sm:text-right">
               <Badge
-                variant={isCancelled ? 'danger' : 'success'}
+                variant={isCancelled ? 'danger' : purchase.status === 'archived' ? 'warning' : 'success'}
                 size="md"
                 className="mb-2"
               >
-                {isCancelled ? 'CANCELLED' : 'ACTIVE / VERIFIED'}
+                {isCancelled ? 'CANCELLED' : purchase.status === 'archived' ? 'ARCHIVED' : 'ACTIVE / VERIFIED'}
               </Badge>
               <p className="text-xs text-muted">
                 Date: <span className="font-medium text-text">{formatDate(purchase.date)}</span>

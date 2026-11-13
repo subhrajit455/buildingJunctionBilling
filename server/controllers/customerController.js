@@ -122,6 +122,7 @@ const getCustomerLedger = async (req, res, next) => {
     const result = await customerService.getCustomerLedger(req.params.id, {
       page: req.query.page,
       limit: req.query.limit,
+      sort: req.query.sort || 'asc',
     });
     res.status(200).json({
       success: true,

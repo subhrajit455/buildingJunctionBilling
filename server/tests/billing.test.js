@@ -8,8 +8,8 @@ import StockMovement from '../models/StockMovement';
 import LedgerEntry from '../models/LedgerEntry';
 import Counter from '../models/Counter';
 import Quotation from '../models/Quotation';
-import { createSale, getSaleById, deleteSale } from '../services/saleService';
-import { recordCustomerPayment, getCustomerLedger } from '../services/customerService';
+import { createSale, updateSale, getSaleById, deleteSale } from '../services/saleService';
+import { recordCustomerPayment, getCustomerLedger, calculateCustomerBalance } from '../services/customerService';
 import { calculateGstTotals } from '../utils/gst';
 
 const TEST_DB_URI =
@@ -726,5 +726,250 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     // (S1: +10000 - 4000 = 6000; S2: +8000 - 3000 = +5000 => 11000; Receipt: -1000 => 10000)
     const ledger = await getCustomerLedger(customer._id.toString());
     expect(ledger.customer.currentBalance).toBe(10000);
+  });
+
+  it('10. updateSale updates advance/paid amount, line items, and customer ledger without error', async () => {
+    await Settings.create({
+      businessName: 'Sibham Enterprises',
+      gstin: '19DSCPK9203C1ZX',
+      state: 'West Bengal',
+    });
+
+    const customer = await Customer.create({
+      name: 'Ramesh Roy',
+      phone: '9832100000',
+      state: 'West Bengal',
+      openingBalance: 0,
+    });
+
+    const product = await Product.create({
+      name: 'River Sand',
+      baseUnit: 'cft',
+      gstRate: 0,
+      units: [{ name: 'cft', factor: 1, sellingPrice: 50 }],
+      currentStock: 500,
+    });
+
+    // Create sale with 0 advance
+    const sale = await createSale({
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'cft',
+          quantity: 100,
+          rate: 50,
+          gstRate: 0,
+        },
+      ],
+      paidAmount: 0,
+      paymentMode: 'Cash',
+    });
+
+    expect(sale.grandTotal).toBe(5000);
+    expect(sale.paidAmount).toBe(0);
+    expect(sale.dueAmount).toBe(5000);
+
+    // Update sale with advance/paid amount of 2,000
+    const updatedSale = await updateSale(sale._id.toString(), {
+      customerId: customer._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'cft',
+          quantity: 100,
+          rate: 50,
+          gstRate: 0,
+        },
+      ],
+      paidAmount: 2000,
+      paymentMode: 'Cash',
+      notes: 'Updated with advance',
+    });
+
+    expect(updatedSale.paidAmount).toBe(2000);
+    expect(updatedSale.dueAmount).toBe(3000);
+    expect(updatedSale.payments.length).toBe(1);
+    expect(updatedSale.payments[0].amount).toBe(2000);
+
+    const ledger = await getCustomerLedger(customer._id.toString());
+    // Debit 5000, Credit 2000 => currentBalance 3000
+    expect(ledger.customer.currentBalance).toBe(3000);
+  });
+
+  it('11. Handles newly and olderly added payments chronologically with correct running balances', async () => {
+    // 1. Create customer with opening balance 1000
+    const customer = await Customer.create({
+      name: 'Chronological Payment Customer',
+      phone: '9999988888',
+      openingBalance: 1000,
+    });
+
+    // 2. Sale 1 on 2026-11-05: 5000 (unpaid)
+    await createSale({
+      customerId: customer._id.toString(),
+      date: '2026-11-05',
+      items: [
+        {
+          productName: 'Cement',
+          unit: 'bag',
+          quantity: 10,
+          rate: 500,
+          gstRate: 0,
+        },
+      ],
+      paidAmount: 0,
+    });
+
+    // 3. Sale 2 on 2026-11-10: 4000 with 1000 advance
+    await createSale({
+      customerId: customer._id.toString(),
+      date: '2026-11-10',
+      items: [
+        {
+          productName: 'Steel',
+          unit: 'kg',
+          quantity: 40,
+          rate: 100,
+          gstRate: 0,
+        },
+      ],
+      paidAmount: 1000,
+      paymentMode: 'Cash',
+    });
+
+    // 4. Record an OLDERLY (backdated) payment on 2026-11-07 of 2500
+    const olderPayResult = await recordCustomerPayment(customer._id.toString(), {
+      amount: 2500,
+      date: '2026-11-07',
+      paymentMode: 'UPI',
+      note: 'Older backdated payment',
+    });
+    expect(olderPayResult.success).toBe(true);
+
+    // 5. Record a NEWLY added payment on 2026-11-12 of 1500
+    const newPayResult = await recordCustomerPayment(customer._id.toString(), {
+      amount: 1500,
+      date: '2026-11-12',
+      paymentMode: 'Bank Transfer',
+      note: 'Newly added payment',
+    });
+    expect(newPayResult.success).toBe(true);
+
+    // 6. Fetch chronological ledger entries
+    const entries = await LedgerEntry.find({
+      partyType: 'customer',
+      partyId: customer._id,
+    }).sort({ date: 1, createdAt: 1, _id: 1 });
+
+    expect(entries.length).toBe(5);
+
+    // Entry 1: 2026-11-05 Sale 1 Debit 5000 -> balanceAfter 6000 (1000 opening + 5000)
+    expect(entries[0].type).toBe('debit');
+    expect(entries[0].amount).toBe(5000);
+    expect(entries[0].balanceAfter).toBe(6000);
+
+    // Entry 2: 2026-11-07 Older Payment Credit 2500 -> balanceAfter 3500 (6000 - 2500)
+    expect(entries[1].type).toBe('credit');
+    expect(entries[1].amount).toBe(2500);
+    expect(entries[1].balanceAfter).toBe(3500);
+
+    // Entry 3: 2026-11-10 Sale 2 Debit 4000 -> balanceAfter 7500 (3500 + 4000)
+    expect(entries[2].type).toBe('debit');
+    expect(entries[2].amount).toBe(4000);
+    expect(entries[2].balanceAfter).toBe(7500);
+
+    // Entry 4: 2026-11-10 Sale 2 Advance Credit 1000 -> balanceAfter 6500 (7500 - 1000)
+    expect(entries[3].type).toBe('credit');
+    expect(entries[3].amount).toBe(1000);
+    expect(entries[3].balanceAfter).toBe(6500);
+
+    // Entry 5: 2026-11-12 Newly Added Payment Credit 1500 -> balanceAfter 5000 (6500 - 1500)
+    expect(entries[4].type).toBe('credit');
+    expect(entries[4].amount).toBe(1500);
+    expect(entries[4].balanceAfter).toBe(5000);
+
+    // Check customer final balance
+    const finalBalance = await calculateCustomerBalance(customer._id.toString());
+    expect(finalBalance).toBe(5000);
+  });
+
+  it('12. Multiple invoices created on the same day with advances maintain strict sequential transaction flow', async () => {
+    const customer = await Customer.create({
+      name: 'Sequential Flow Customer',
+      phone: '8888877777',
+      openingBalance: 0,
+    });
+
+    const todayDate = new Date().toISOString().split('T')[0];
+
+    // Invoice 1 created with advance 2000
+    const sale1 = await createSale({
+      customerId: customer._id.toString(),
+      date: todayDate,
+      items: [
+        {
+          productName: 'Cement Bags',
+          unit: 'bag',
+          quantity: 10,
+          rate: 500,
+          gstRate: 0,
+        },
+      ],
+      paidAmount: 2000,
+      paymentMode: 'Cash',
+    });
+
+    // Small delay to simulate sequential creation
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Invoice 2 created with advance 1000
+    const sale2 = await createSale({
+      customerId: customer._id.toString(),
+      date: todayDate,
+      items: [
+        {
+          productName: 'TMT Steel Bars',
+          unit: 'kg',
+          quantity: 30,
+          rate: 100,
+          gstRate: 0,
+        },
+      ],
+      paidAmount: 1000,
+      paymentMode: 'Cash',
+    });
+
+    // Fetch ledger in default sequential flow (asc)
+    const ledger = await getCustomerLedger(customer._id.toString(), { sort: 'asc' });
+    const entries = ledger.entries;
+
+    expect(entries.length).toBe(4);
+
+    // 1st entry: Invoice 1 Debit (5000) -> balanceAfter 5000
+    expect(entries[0].type).toBe('debit');
+    expect(entries[0].amount).toBe(5000);
+    expect(entries[0].refId.toString()).toBe(sale1._id.toString());
+    expect(entries[0].balanceAfter).toBe(5000);
+
+    // 2nd entry: Invoice 1 Advance (2000) -> balanceAfter 3000
+    expect(entries[1].type).toBe('credit');
+    expect(entries[1].amount).toBe(2000);
+    expect(entries[1].refId.toString()).toBe(sale1._id.toString());
+    expect(entries[1].balanceAfter).toBe(3000);
+
+    // 3rd entry: Invoice 2 Debit (3000) -> balanceAfter 6000
+    expect(entries[2].type).toBe('debit');
+    expect(entries[2].amount).toBe(3000);
+    expect(entries[2].refId.toString()).toBe(sale2._id.toString());
+    expect(entries[2].balanceAfter).toBe(6000);
+
+    // 4th entry: Invoice 2 Advance (1000) -> balanceAfter 5000
+    expect(entries[3].type).toBe('credit');
+    expect(entries[3].amount).toBe(1000);
+    expect(entries[3].refId.toString()).toBe(sale2._id.toString());
+    expect(entries[3].balanceAfter).toBe(5000);
+
+    expect(ledger.customer.currentBalance).toBe(5000);
   });
 });

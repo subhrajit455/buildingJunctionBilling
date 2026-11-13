@@ -33,6 +33,23 @@ export const formatDate = (dateStr) => {
 };
 
 /**
+ * Format a date object or string into YYYY-MM-DD for HTML5 date inputs
+ * using local calendar to prevent UTC offset day-shift.
+ *
+ * @param {Date|string} dateStr
+ * @returns {string} e.g. "2026-11-13"
+ */
+export const formatInputDate = (dateStr) => {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d.getTime())) return '';
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+/**
  * Format numbers with 2 decimals or custom decimals
  */
 export const formatNumber = (num, decimals = 2) => {

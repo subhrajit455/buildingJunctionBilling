@@ -74,8 +74,45 @@ const getPurchaseById = async (req, res, next) => {
   }
 };
 
+const updatePurchase = async (req, res, next) => {
+  try {
+    const parseResult = createPurchaseSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({
+        success: false,
+        message: parseResult.error.errors[0]?.message || 'Validation error',
+        errors: parseResult.error.errors,
+      });
+    }
+
+    const purchase = await purchaseService.updatePurchase(req.params.id, parseResult.data);
+    res.status(200).json({
+      success: true,
+      message: 'Purchase updated successfully',
+      data: purchase,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const togglePurchaseStatus = async (req, res, next) => {
+  try {
+    const purchase = await purchaseService.togglePurchaseStatus(req.params.id, req.body.status);
+    res.status(200).json({
+      success: true,
+      message: `Purchase status updated to ${purchase.status}`,
+      data: purchase,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createPurchase,
+  updatePurchase,
+  togglePurchaseStatus,
   cancelPurchase,
   getPurchases,
   getPurchaseById,

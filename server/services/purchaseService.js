@@ -5,8 +5,11 @@ const Supplier = require('../models/Supplier');
 const StockMovement = require('../models/StockMovement');
 const LedgerEntry = require('../models/LedgerEntry');
 const { generatePurchaseNo } = require('../utils/counter');
+const { parseTransactionDate } = require('../utils/date');
 const { round, roundBaseQty } = require('../utils/money');
-const { calculateSupplierBalance } = require('./supplierService');
+const { calculateSupplierBalance, recalculateSupplierLedger } = require('./supplierService');
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Creates a purchase in a single MongoDB transaction.
@@ -105,7 +108,7 @@ const createPurchase = async (data) => {
     const dueAmount = round(grandTotal - paidAmount, 2);
 
     // 3. Generate Purchase Number (PUR-YYYY-0001)
-    const purchaseDate = data.date ? new Date(data.date) : new Date();
+    const purchaseDate = parseTransactionDate(data.date);
     const purchaseNo = await generatePurchaseNo(session, purchaseDate);
 
     // 4. Create the Purchase document
@@ -242,7 +245,7 @@ const createPurchase = async (data) => {
           {
             partyType: 'supplier',
             partyId: supplier._id,
-            date: purchaseDate,
+            date: new Date(purchaseDate.getTime() + 10),
             type: 'debit',
             amount: paidAmount,
             refType: 'payment',
@@ -254,6 +257,10 @@ const createPurchase = async (data) => {
         { session }
       );
     }
+
+    // Ensure all ledger entries for this supplier are chronologically consistent
+    const supplierService = require('./supplierService');
+    await supplierService.recalculateSupplierLedger(supplier._id, session);
 
     await session.commitTransaction();
     const refreshedPurchase = await Purchase.findById(purchase._id).lean();
@@ -393,6 +400,9 @@ const cancelPurchase = async (id, reason) => {
     purchase.dueAmount = 0;
     await purchase.save({ session });
 
+    const supplierService = require('./supplierService');
+    await supplierService.recalculateSupplierLedger(purchase.supplier, session);
+
     await session.commitTransaction();
     return purchase;
   } catch (error) {
@@ -412,6 +422,8 @@ const getPurchases = async ({
   search,
   startDate,
   endDate,
+  sortBy,
+  sortOrder,
   page = 1,
   limit = 20,
 }) => {
@@ -426,7 +438,17 @@ const getPurchases = async ({
   }
 
   if (search && search.trim()) {
-    query.purchaseNo = { $regex: search.trim(), $options: 'i' };
+    const reg = new RegExp(escapeRegex(search.trim()), 'i');
+    const matchingSuppliers = await Supplier.find({
+      $or: [{ name: reg }, { phone: reg }],
+    }).select('_id');
+    const matchingSupplierIds = matchingSuppliers.map((s) => s._id);
+
+    query.$or = [
+      { purchaseNo: reg },
+      { supplierInvoiceNo: reg },
+      { supplier: { $in: matchingSupplierIds } },
+    ];
   }
 
   if (startDate || endDate) {
@@ -445,10 +467,24 @@ const getPurchases = async ({
   const limitNum = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
   const skip = (pageNum - 1) * limitNum;
 
+  // Sorting
+  let sortOption = { date: -1, createdAt: -1 };
+  const order = sortOrder === 'asc' || sortOrder === '1' ? 1 : -1;
+
+  if (sortBy === 'date') {
+    sortOption = { date: order, createdAt: order };
+  } else if (sortBy === 'grandTotal') {
+    sortOption = { grandTotal: order };
+  } else if (sortBy === 'purchaseNo') {
+    sortOption = { purchaseNo: order };
+  } else if (sortBy === 'dueAmount') {
+    sortOption = { dueAmount: order };
+  }
+
   const [purchases, total] = await Promise.all([
     Purchase.find(query)
       .populate('supplier', 'name phone gstin')
-      .sort({ date: -1, createdAt: -1 })
+      .sort(sortOption)
       .skip(skip)
       .limit(limitNum)
       .lean(),
@@ -481,8 +517,282 @@ const getPurchaseById = async (id) => {
   return purchase;
 };
 
+/**
+ * Updates an active purchase document with atomic stock movement
+ * and supplier ledger synchronization.
+ *
+ * @param {string} id
+ * @param {Object} data
+ * @returns {Promise<Object>}
+ */
+const updatePurchase = async (id, data) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const purchase = await Purchase.findById(id).session(session);
+    if (!purchase) {
+      throw new Error('Purchase not found');
+    }
+    if (purchase.status === 'cancelled') {
+      throw new Error('Cannot edit a cancelled purchase');
+    }
+
+    const oldSupplierId = purchase.supplier;
+
+    // 1. Validate Supplier
+    const supplier = await Supplier.findById(data.supplierId).session(session);
+    if (!supplier) {
+      throw new Error('Supplier not found');
+    }
+    if (!supplier.isActive) {
+      throw new Error(`Supplier "${supplier.name}" is archived/inactive`);
+    }
+
+    // 2. Revert previous stock additions for this purchase
+    for (const oldItem of purchase.items) {
+      if (!oldItem.product) continue;
+      const prod = await Product.findById(oldItem.product).session(session);
+      if (prod) {
+        prod.currentStock = roundBaseQty(prod.currentStock - oldItem.baseQty);
+        await prod.save({ session });
+      }
+    }
+
+    // Delete old stock movements linked to this purchase
+    await StockMovement.deleteMany({ refType: 'purchase', refId: purchase._id }).session(session);
+
+    // Delete old ledger entries linked to this purchase
+    await LedgerEntry.deleteMany({
+      partyType: 'supplier',
+      refId: purchase._id,
+      refType: { $in: ['purchase', 'payment'] },
+    }).session(session);
+
+    // 3. Validate new items and calculate amounts
+    let calculatedSubtotal = 0;
+    let calculatedGstTotal = 0;
+    const processedItems = [];
+
+    for (const item of data.items) {
+      const product = await Product.findById(item.productId).session(session);
+      if (!product) {
+        throw new Error(`Product not found: ${item.productId}`);
+      }
+      if (!product.isActive) {
+        throw new Error(`Product "${product.name}" is archived/inactive`);
+      }
+
+      const productUnit = product.units.find(
+        (u) => u.name.toLowerCase() === item.unit.toLowerCase()
+      );
+      if (!productUnit) {
+        throw new Error(
+          `Unit "${item.unit}" is not configured for product "${product.name}"`
+        );
+      }
+
+      const factor = Number(productUnit.factor);
+      const quantity = Number(item.quantity);
+      const rate = Number(item.rate);
+
+      if (quantity <= 0) {
+        throw new Error(`Quantity for "${product.name}" must be greater than 0`);
+      }
+      if (rate < 0) {
+        throw new Error(`Rate for "${product.name}" cannot be negative`);
+      }
+
+      const baseQty = roundBaseQty(quantity * factor);
+      const ratePerBaseUnit = round(rate / factor, 4);
+      const itemAmount = round(quantity * rate, 2);
+      const gstRate = item.gstRate !== undefined ? Number(item.gstRate) : product.gstRate;
+      const gstAmount = round((itemAmount * gstRate) / 100, 2);
+
+      calculatedSubtotal = round(calculatedSubtotal + itemAmount, 2);
+      calculatedGstTotal = round(calculatedGstTotal + gstAmount, 2);
+
+      processedItems.push({
+        product: product._id,
+        productDoc: product,
+        productName: product.name,
+        hsn: product.hsn || '',
+        gstRate,
+        unit: item.unit,
+        factor,
+        quantity,
+        rate,
+        baseQty,
+        ratePerBaseUnit,
+        amount: itemAmount,
+        gstAmount,
+      });
+    }
+
+    const grandTotal = round(calculatedSubtotal + calculatedGstTotal, 2);
+    const paidAmount = round(Number(data.paidAmount) || 0, 2);
+
+    if (paidAmount < 0) {
+      throw new Error('Paid amount cannot be negative');
+    }
+    if (paidAmount > grandTotal) {
+      throw new Error(`Paid amount (₹${paidAmount}) cannot exceed grand total (₹${grandTotal})`);
+    }
+    const dueAmount = round(grandTotal - paidAmount, 2);
+
+    const purchaseDate = data.date ? parseTransactionDate(data.date) : purchase.date;
+
+    // 4. Apply new stock and calculate average cost
+    for (const pi of processedItems) {
+      const product = await Product.findById(pi.product).session(session);
+      const oldStock = Number(product.currentStock) || 0;
+      const oldAvg = Number(product.avgCost) || 0;
+
+      const newStock = roundBaseQty(oldStock + pi.baseQty);
+      let newAvg = 0;
+      if (newStock > 0) {
+        newAvg = round(
+          (oldStock * oldAvg + pi.baseQty * pi.ratePerBaseUnit) / newStock,
+          2
+        );
+      } else {
+        newAvg = round(pi.ratePerBaseUnit, 2);
+      }
+
+      product.currentStock = newStock;
+      product.avgCost = newAvg;
+      product.lastPurchaseRate = round(pi.ratePerBaseUnit, 2);
+      await product.save({ session });
+
+      await StockMovement.create(
+        [
+          {
+            product: product._id,
+            type: 'purchase',
+            baseQty: pi.baseQty,
+            stockAfter: newStock,
+            rate: pi.ratePerBaseUnit,
+            refType: 'purchase',
+            refId: purchase._id,
+            note: `Purchase invoice ${purchase.purchaseNo}`,
+            date: purchaseDate,
+          },
+        ],
+        { session }
+      );
+    }
+
+    // 5. Re-create Supplier Ledger Entries on the exact purchase date
+    const creditEntryDate = purchaseDate;
+    await LedgerEntry.create(
+      [
+        {
+          partyType: 'supplier',
+          partyId: supplier._id,
+          date: creditEntryDate,
+          type: 'credit',
+          amount: grandTotal,
+          refType: 'purchase',
+          refId: purchase._id,
+          narration: `Purchase invoice ${purchase.purchaseNo}`,
+          balanceAfter: 0,
+        },
+      ],
+      { session }
+    );
+
+    if (paidAmount > 0) {
+      const debitEntryDate = new Date(creditEntryDate.getTime() + 10);
+      await LedgerEntry.create(
+        [
+          {
+            partyType: 'supplier',
+            partyId: supplier._id,
+            date: debitEntryDate,
+            type: 'debit',
+            amount: paidAmount,
+            refType: 'payment',
+            refId: purchase._id,
+            narration: `Payment for purchase ${purchase.purchaseNo} via ${data.paymentMode || 'Cash'}`,
+            balanceAfter: 0,
+          },
+        ],
+        { session }
+      );
+    }
+
+    // Recalculate supplier running balances chronologically for exact ledger statement
+    await recalculateSupplierLedger(supplier._id, session);
+    if (oldSupplierId && oldSupplierId.toString() !== supplier._id.toString()) {
+      await recalculateSupplierLedger(oldSupplierId, session);
+    }
+
+    // 6. Update Purchase document fields
+    purchase.supplier = supplier._id;
+    purchase.supplierInvoiceNo = data.supplierInvoiceNo ? data.supplierInvoiceNo.trim() : '';
+    purchase.date = purchaseDate;
+    purchase.items = processedItems.map((pi) => ({
+      product: pi.product,
+      productName: pi.productName,
+      hsn: pi.hsn,
+      gstRate: pi.gstRate,
+      unit: pi.unit,
+      factor: pi.factor,
+      quantity: pi.quantity,
+      rate: pi.rate,
+      baseQty: pi.baseQty,
+      amount: pi.amount,
+    }));
+    purchase.subtotal = calculatedSubtotal;
+    purchase.gstTotal = calculatedGstTotal;
+    purchase.grandTotal = grandTotal;
+    purchase.paidAmount = paidAmount;
+    purchase.dueAmount = dueAmount;
+    purchase.paymentMode = paidAmount > 0 ? data.paymentMode || 'Cash' : '';
+    purchase.notes = data.notes !== undefined ? data.notes : purchase.notes;
+
+    await purchase.save({ session });
+    await session.commitTransaction();
+
+    return purchase;
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    session.endSession();
+  }
+};
+
+/**
+ * Toggle purchase status between active and archived.
+ *
+ * @param {string} id
+ * @param {string} [newStatus]
+ * @returns {Promise<Object>}
+ */
+const togglePurchaseStatus = async (id, newStatus) => {
+  const purchase = await Purchase.findById(id);
+  if (!purchase) {
+    throw new Error('Purchase not found');
+  }
+  if (purchase.status === 'cancelled') {
+    throw new Error('Cannot change status of a cancelled purchase');
+  }
+
+  const targetStatus = newStatus || (purchase.status === 'archived' ? 'active' : 'archived');
+  if (!['active', 'archived'].includes(targetStatus)) {
+    throw new Error(`Invalid status transition to "${targetStatus}"`);
+  }
+
+  purchase.status = targetStatus;
+  await purchase.save();
+  return purchase;
+};
+
 module.exports = {
   createPurchase,
+  updatePurchase,
+  togglePurchaseStatus,
   cancelPurchase,
   getPurchases,
   getPurchaseById,

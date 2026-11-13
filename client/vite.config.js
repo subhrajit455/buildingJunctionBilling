@@ -8,8 +8,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        // target: 'http://localhost:5000',
-        target: "https://collage.vaisacademy.com/shibhamConstruction",
+        target: 'http://localhost:5001',
+        // target: "https://collage.vaisacademy.com/shibhamConstruction",
         changeOrigin: true,
       },
     },

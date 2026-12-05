@@ -2,6 +2,11 @@ const mongoose = require('mongoose');
 
 const saleItemSchema = new mongoose.Schema(
   {
+    productId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Product',
+      default: null,
+    },
     product: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Product',
@@ -10,6 +15,10 @@ const saleItemSchema = new mongoose.Schema(
     productName: {
       type: String,
       required: [true, 'Product name is required'],
+    },
+    description: {
+      type: String,
+      default: '',
     },
     hsn: {
       type: String,
@@ -28,10 +37,19 @@ const saleItemSchema = new mongoose.Schema(
       required: [true, 'Quantity is required'],
       min: [0.000001, 'Quantity must be positive'],
     },
+    qty: {
+      type: Number,
+      min: [0.000001, 'Quantity must be positive'],
+    },
     rate: {
       type: Number,
       required: [true, 'Rate is required'],
       min: [0, 'Rate cannot be negative'],
+    },
+    discount: {
+      type: Number,
+      default: 0,
+      min: [0, 'Discount cannot be negative'],
     },
     baseQty: {
       type: Number,
@@ -40,6 +58,9 @@ const saleItemSchema = new mongoose.Schema(
     gstRate: {
       type: Number,
       required: true,
+    },
+    gstPercent: {
+      type: Number,
     },
     taxableAmount: {
       type: Number,
@@ -52,6 +73,17 @@ const saleItemSchema = new mongoose.Schema(
     amount: {
       type: Number,
       required: true,
+    },
+    lineTotal: {
+      type: Number,
+    },
+    costAtSale: {
+      type: Number,
+      default: null,
+    },
+    costKnown: {
+      type: Boolean,
+      default: false,
     },
   },
   { _id: false }
@@ -94,6 +126,12 @@ const customerSnapshotSchema = new mongoose.Schema(
 
 const saleSchema = new mongoose.Schema(
   {
+    stockMode: {
+      type: String,
+      enum: ['STOCK', 'NO_STOCK'],
+      default: 'STOCK',
+      index: true,
+    },
     invoiceNo: {
       type: String,
       required: [true, 'Invoice number is required'],

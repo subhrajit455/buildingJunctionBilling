@@ -8,6 +8,7 @@ export default function Modal({
   description,
   children,
   maxWidth = 'max-w-2xl',
+  fullScreen = false,
 }) {
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -15,12 +16,14 @@ export default function Modal({
         onClose();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
-    }
+    if (!isOpen) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);
@@ -28,17 +31,27 @@ export default function Modal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-hidden">
+    <div
+      className={`fixed inset-0 z-50 flex justify-center overflow-hidden ${
+        fullScreen
+          ? 'items-center p-2 sm:p-4'
+          : 'items-end p-0 sm:items-center sm:p-4'
+      }`}
+    >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-sidebar/80 backdrop-blur-sm transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Modal Dialog: Bottom sheet on mobile (<sm), centered modal on sm+ */}
+      {/* Dialog */}
       <div
-        className={`relative w-full ${maxWidth} rounded-t-2xl sm:rounded-xl border-t sm:border border-border bg-surface shadow-2xl z-10 max-h-[92dvh] sm:max-h-[88vh] flex flex-col my-0 sm:my-8 transition-transform animate-in slide-in-from-bottom sm:slide-in-from-bottom-2`}
+        className={`relative z-10 flex w-full flex-col border border-border bg-card shadow-2xl transition-transform ${
+          fullScreen
+            ? 'h-full max-w-none rounded-xl animate-in fade-in zoom-in-95'
+            : `${maxWidth} max-h-[92dvh] rounded-t-2xl border-t sm:my-8 sm:max-h-[88vh] sm:rounded-xl sm:border animate-in slide-in-from-bottom sm:slide-in-from-bottom-2`
+        }`}
         role="dialog"
         aria-modal="true"
       >
@@ -53,7 +66,7 @@ export default function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-muted hover:bg-slate-100 hover:text-text transition-colors flex-shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center -mr-1"
+            className="rounded-lg p-2 text-muted hover:bg-primary-light hover:text-text transition-colors flex-shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center -mr-1 focus:outline-none focus:ring-2 focus:ring-primary"
             aria-label="Close modal"
           >
             <X className="h-5 w-5" />
@@ -61,7 +74,7 @@ export default function Modal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 overscroll-contain pb-safe">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-6">
           {children}
         </div>
       </div>

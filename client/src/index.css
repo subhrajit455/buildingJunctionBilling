@@ -2,11 +2,84 @@
 @tailwind components;
 @tailwind utilities;
 
+
 :root {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, sans-serif;
+
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sat: env(safe-area-inset-top, 0px);
+
+  /* Brand Colors */
+  --sidebar: #142B4A;
+  --sidebar-text: #F4F1E8;
+
+  /* Primary */
+  --primary: #142B4A;
+  --primary-hover: #0D1F36;
+  --primary-accent: #C9A34E;
+  --primary-light: #F3EBD9;
+  --on-primary: #FFFFFF;
+
+  /* Backgrounds */
+  --surface: #F7F6F2;
+  --card: #FFFFFF;
+
+  /* Typography */
+  --text: #1D2939;
+  --muted: #718096;
+
+  /* Borders */
+  --border: #E7E2D8;
+
+  /* Gold Branding */
+  --gold: #C9A34E;
+  --gold-hover: #B18B3C;
+  --gold-soft: #F7F0DF;
+
+  /* Success */
+  --success: #16845B;
+  --success-soft: #E2F3EA;
+  --success-foreground: #126443;
+
+  /* Danger */
+  --danger: #C74747;
+  --danger-soft: #FCEAEA;
+  --danger-foreground: #A12F2F;
+
+  /* Warning */
+  --warning: #B7791F;
+  --warning-soft: #FFF4DB;
+  --warning-foreground: #855515;
+}
+
+
+/* :root {
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --sab: env(safe-area-inset-bottom, 0px);
   --sat: env(safe-area-inset-top, 0px);
-}
+  --sidebar: #042598;
+  --sidebar-text: #E2E8F0;
+  --primary: #042598;
+  --primary-hover: #031D75;
+  --primary-accent: #6788FB;
+  --primary-light: #E9EEFF;
+  --on-primary: #FFFFFF;
+  --surface: #F4F7FA;
+  --card: #FFFFFF;
+  --text: #0F172A;
+  --muted: #64748B;
+  --border: #E2E8F0;
+  --success: #16A34A;
+  --success-soft: #DCFCE7;
+  --success-foreground: #14532D;
+  --danger: #DC2626;
+  --danger-soft: #FEE2E2;
+  --danger-foreground: #991B1B;
+  --warning: #D97706;
+  --warning-soft: #FEF3C7;
+  --warning-foreground: #92400E;
+} */
 
 html {
   font-size: 15px;
@@ -23,8 +96,18 @@ body {
   margin: 0;
   min-height: 100dvh;
   overflow-x: hidden;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role='button']:focus-visible {
+  outline: 2px solid var(--primary-accent) !important;
+  outline-offset: 2px;
+  box-shadow: none !important;
 }
 
 /* Ensure no text anywhere drops below 12px */

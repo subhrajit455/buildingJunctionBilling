@@ -1,6 +1,5 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
-import Button from './Button';
 
 export default function Pagination({
   currentPage = 1,
@@ -62,7 +61,7 @@ export default function Pagination({
             <select
               value={limit}
               onChange={(e) => onLimitChange(Number(e.target.value))}
-              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-text focus:border-primary focus:outline-none"
+              className="min-h-[44px] rounded border border-border bg-card px-3 py-2 text-base text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
             >
               {limitOptions.map((opt) => (
                 <option key={opt} value={opt}>
@@ -83,7 +82,7 @@ export default function Pagination({
               type="button"
               onClick={() => onPageChange(1)}
               disabled={page <= 1}
-              className="p-2 min-h-[36px] min-w-[36px] rounded border border-border bg-white text-muted hover:text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              className="p-2 min-h-[44px] min-w-[44px] rounded border border-border bg-card text-muted hover:text-text hover:bg-card disabled:opacity-40 disabled:pointer-events-none transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
               title="First Page"
               aria-label="First page"
             >
@@ -96,7 +95,7 @@ export default function Pagination({
             type="button"
             onClick={() => onPageChange(page - 1)}
             disabled={page <= 1}
-            className="flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded border border-border bg-white text-xs font-medium text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            className="flex items-center gap-1 px-3 py-1.5 min-h-[44px] rounded border border-border bg-card text-xs font-medium text-text hover:bg-card disabled:opacity-40 disabled:pointer-events-none transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
             aria-label="Previous page"
           >
             <ChevronLeft className="h-4 w-4" />
@@ -104,7 +103,7 @@ export default function Pagination({
           </button>
 
           {/* Mobile Current Page Badge */}
-          <div className="sm:hidden px-3 py-1.5 text-xs font-semibold text-text bg-slate-100 rounded border border-slate-200 tabular-nums">
+          <div className="sm:hidden flex min-h-[44px] items-center px-3 py-1.5 text-xs font-semibold text-text bg-primary-light rounded border border-border tabular-nums">
             {page} / {maxPages}
           </div>
 
@@ -124,10 +123,10 @@ export default function Pagination({
                   key={`page-${p}`}
                   type="button"
                   onClick={() => onPageChange(p)}
-                  className={`min-h-[36px] min-w-[36px] rounded text-xs font-medium transition-colors tabular-nums ${
+                  className={`min-h-[44px] min-w-[44px] rounded text-xs font-medium transition-colors tabular-nums focus:outline-none focus:ring-2 focus:ring-primary ${
                     isCurrent
-                      ? 'bg-primary text-white font-semibold shadow-xs'
-                      : 'text-text hover:bg-slate-100 border border-transparent'
+                      ? 'bg-primary text-on-primary font-semibold shadow-xs'
+                      : 'text-text hover:bg-card border border-transparent'
                   }`}
                   aria-current={isCurrent ? 'page' : undefined}
                   aria-label={`Go to page ${p}`}
@@ -143,7 +142,7 @@ export default function Pagination({
             type="button"
             onClick={() => onPageChange(page + 1)}
             disabled={page >= maxPages}
-            className="flex items-center gap-1 px-3 py-1.5 min-h-[36px] rounded border border-border bg-white text-xs font-medium text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            className="flex items-center gap-1 px-3 py-1.5 min-h-[44px] rounded border border-border bg-card text-xs font-medium text-text hover:bg-card disabled:opacity-40 disabled:pointer-events-none transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
             aria-label="Next page"
           >
             <span className="hidden sm:inline">Next</span>
@@ -156,7 +155,7 @@ export default function Pagination({
               type="button"
               onClick={() => onPageChange(maxPages)}
               disabled={page >= maxPages}
-              className="p-2 min-h-[36px] min-w-[36px] rounded border border-border bg-white text-muted hover:text-text hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              className="p-2 min-h-[44px] min-w-[44px] rounded border border-border bg-card text-muted hover:text-text hover:bg-card disabled:opacity-40 disabled:pointer-events-none transition-colors focus:outline-none focus:ring-2 focus:ring-primary"
               title="Last Page"
               aria-label="Last page"
             >

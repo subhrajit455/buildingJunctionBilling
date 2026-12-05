@@ -132,12 +132,12 @@ export default function BillAttachmentUploader({
 
       {/* If an attachment is present */}
       {attachment && attachment.fileUrl ? (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-slate-200 bg-white shadow-sm hover:border-slate-300 transition">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-lg border border-border bg-card shadow-sm hover:border-border transition">
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {/* Thumbnail or File Icon */}
-            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-slate-100 border border-slate-200/80 flex-shrink-0 overflow-hidden">
+            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-surface border border-border/80 flex-shrink-0 overflow-hidden">
               {isPdf ? (
-                <FileText className="h-6 w-6 text-red-600" />
+                <FileText className="h-6 w-6 text-danger" />
               ) : (
                 <img
                   src={attachment.fileUrl}
@@ -162,7 +162,7 @@ export default function BillAttachmentUploader({
               </div>
               <div className="flex items-center gap-2 mt-0.5 text-[11px] text-muted">
                 {attachment.size > 0 && <span>{formatFileSize(attachment.size)}</span>}
-                <span className="text-emerald-600 flex items-center gap-0.5 font-medium">
+                <span className="text-primary flex items-center gap-0.5 font-medium">
                   <CheckCircle2 className="h-3 w-3" />
                   Stored on VaisBucket
                 </span>
@@ -170,7 +170,7 @@ export default function BillAttachmentUploader({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-100">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end border-t sm:border-t-0 pt-2 sm:pt-0 border-border">
             {onViewAttachment && (
               <Button
                 type="button"
@@ -204,7 +204,7 @@ export default function BillAttachmentUploader({
                   variant="ghost"
                   size="sm"
                   onClick={handleRemove}
-                  className="h-8 w-8 p-0 text-slate-400 hover:text-danger hover:bg-red-50"
+                  className="h-8 w-8 p-0 text-muted hover:text-danger hover:bg-danger-soft"
                   title="Remove attachment"
                 >
                   <X className="h-4 w-4" />
@@ -226,22 +226,22 @@ export default function BillAttachmentUploader({
           }}
           className={`flex flex-col items-center justify-center p-5 rounded-lg border-2 border-dashed transition cursor-pointer text-center ${
             isDragging
-              ? 'border-primary bg-orange-50/50'
-              : 'border-slate-200 bg-slate-50/60 hover:bg-slate-50 hover:border-slate-300'
+              ? 'border-primary bg-warning-soft/50'
+              : 'border-border bg-surface/60 hover:bg-surface hover:border-border'
           } ${disabled ? 'opacity-60 cursor-not-allowed' : ''}`}
         >
           {isUploading ? (
             <div className="flex flex-col items-center py-2 space-y-2">
               <Spinner size="md" />
-              <p className="text-xs font-semibold text-slate-700">Uploading to VaisBucket...</p>
+              <p className="text-xs font-semibold text-text">Uploading to VaisBucket...</p>
               <p className="text-[11px] text-muted">Securing document in cloud storage</p>
             </div>
           ) : (
             <div className="flex flex-col items-center space-y-1.5 py-1">
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-xs border border-slate-200 text-primary">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-card shadow-xs border border-border text-primary">
                 <UploadCloud className="h-5 w-5" />
               </div>
-              <div className="text-xs font-semibold text-slate-800">
+              <div className="text-xs font-semibold text-text">
                 <span className="text-primary hover:underline">Click to upload</span> or drag and drop
               </div>
               <p className="text-[11px] text-muted">
@@ -254,7 +254,7 @@ export default function BillAttachmentUploader({
 
       {/* Upload Error Banner */}
       {uploadError && (
-        <div className="flex items-start gap-2 p-2.5 rounded-md bg-red-50 border border-red-200 text-xs text-danger">
+        <div className="flex items-start gap-2 p-2.5 rounded-md bg-danger-soft border border-danger/30 text-xs text-danger">
           <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <span className="font-semibold">Upload Failed: </span>
@@ -263,7 +263,7 @@ export default function BillAttachmentUploader({
           <button
             type="button"
             onClick={() => setUploadError('')}
-            className="text-red-400 hover:text-red-600"
+            className="text-danger hover:text-danger"
           >
             <X className="h-3.5 w-3.5" />
           </button>

@@ -29,7 +29,7 @@ import Spinner from '../components/ui/Spinner';
 import Modal from '../components/ui/Modal';
 import BillAttachmentUploader from '../components/bills/BillAttachmentUploader';
 import BillAttachmentModal from '../components/bills/BillAttachmentModal';
-import logoUrl from '../assets/logo.png';
+import { brandLogoUrl as logoUrl, getThemeColor } from '../utils/pdfBranding';
 
 export default function InvoiceDetail() {
   const { id } = useParams();
@@ -90,10 +90,10 @@ export default function InvoiceDetail() {
 
   const sale = saleResponse;
   const settings = settingsResponse || {
-    businessName: 'Sibham Enterprises',
-    gstin: '65JIGJDF98GLDFG',
-    address: 'Deganga, West Bengal - 743423',
-    phone: '9876543210',
+    businessName: 'Building Junction',
+    gstin: '',
+    address: '',
+    phone: '',
     state: 'West Bengal',
   };
 
@@ -143,7 +143,7 @@ export default function InvoiceDetail() {
         scale: 2,
         useCORS: true,
         logging: false,
-        backgroundColor: '#ffffff',
+        backgroundColor: getThemeColor('--card'),
         windowWidth: 794,
         onclone: (doc, el) => {
           const style = doc.createElement('style');
@@ -193,7 +193,7 @@ export default function InvoiceDetail() {
       slice.width = canvas.width;
       slice.height = sliceH;
       const ctx = slice.getContext('2d');
-      ctx.fillStyle = '#fff';
+      ctx.fillStyle = getThemeColor('--card');
       ctx.fillRect(0, 0, slice.width, slice.height);
       ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
 
@@ -258,6 +258,7 @@ export default function InvoiceDetail() {
   const isInterState = sale.igst > 0;
   const isPaid = (sale.dueAmount || 0) <= 0;
   const isPartial = (sale.paidAmount || 0) > 0 && (sale.dueAmount || 0) > 0;
+  const isStockSale = (sale.stockMode || 'STOCK') === 'STOCK';
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto pb-16">
@@ -339,43 +340,42 @@ export default function InvoiceDetail() {
         <div
           ref={printRef}
           id="invoice-print"
-          className="min-w-[760px] rounded-xl border border-border bg-surface p-6 sm:p-10 shadow-md space-y-7 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0 print:w-full print:space-y-6"
+          className="min-w-[760px] rounded-xl border border-border bg-card p-6 sm:p-10 shadow-md space-y-7 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0 print:w-full print:space-y-6"
         >
         {/* Top Header: Brand Logo + Business Info + Tax Invoice Badge */}
         <div className="flex items-start justify-between gap-6 border-b border-border pb-6">
           <div className="flex items-start gap-4">
             {/* Logo */}
-            <div className="flex h-20 w-20 items-center justify-center rounded-xl bg-white p-2 border border-slate-200/80 shadow-sm flex-shrink-0">
+            <div className="flex h-20 w-16 items-center justify-center rounded-xl bg-card p-0.5 border border-border/80 shadow-sm flex-shrink-0">
               <img
                 src={logoSrc || logoUrl}
-                alt="Sibham Enterprises Logo"
-                style={{ width: 64, height: 64, objectFit: 'contain' }}
-                className="block"
+                alt="Building Junction logo"
+                className="block h-full w-full object-contain"
               />
             </div>
             <div>
-              <h1 className="text-2xl font-black tracking-tight text-slate-900 uppercase">
-                {settings.businessName || 'Sibham Enterprises'}
+              <h1 className="text-2xl font-black tracking-tight text-text uppercase">
+                {settings.businessName || 'Building Junction'}
               </h1>
-              <p className="text-xs font-medium text-slate-600 mt-0.5">
-                Dealers in Cement, Steel, River Sand, Stone Aggregates &amp; Building Materials
+              <p className="text-xs font-medium text-muted mt-0.5">
+                Products, services, and business supplies
               </p>
               {settings.address && (
                 <div className="flex items-center gap-1.5 text-xs text-muted mt-1">
-                  <MapPin className="h-3.5 w-3.5 flex-shrink-0 text-slate-400" />
+                  <MapPin className="h-3.5 w-3.5 flex-shrink-0 text-muted" />
                   <span>{settings.address}</span>
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted mt-1.5">
                 {settings.phone && (
                   <span className="flex items-center gap-1">
-                    <Phone className="h-3 w-3 text-slate-400" />
+                    <Phone className="h-3 w-3 text-muted" />
                     <strong>{settings.phone}</strong>
                   </span>
                 )}
                 {settings.gstin && (
                   <span>
-                    GSTIN: <strong className="font-mono text-slate-800 font-bold">{settings.gstin}</strong>
+                    GSTIN: <strong className="font-mono text-text font-bold">{settings.gstin}</strong>
                   </span>
                 )}
                 {settings.state && <span>State: <strong>{settings.state}</strong></span>}
@@ -386,12 +386,15 @@ export default function InvoiceDetail() {
           {/* Right Header: Tax Invoice Pill & Invoice Metadata */}
           <div className="text-right flex-shrink-0 flex flex-col items-end">
             <div className="flex items-center justify-end">
+              <Badge variant={isStockSale ? 'success' : 'info'} size="sm" className="mr-2.5">
+                {isStockSale ? 'Sale from stock' : 'Sale without stock'}
+              </Badge>
               {sale.isHistorical && (
-                <span className="inline-flex items-center justify-center rounded-md bg-amber-100 text-amber-800 border border-amber-300 px-2.5 py-1 text-xs font-bold uppercase mr-2.5 flex-shrink-0 whitespace-nowrap leading-none">
+                <span className="inline-flex items-center justify-center rounded-md bg-warning-soft text-warning-foreground border border-warning/30 px-2.5 py-1 text-xs font-bold uppercase mr-2.5 flex-shrink-0 whitespace-nowrap leading-none">
                   Past Record
                 </span>
               )}
-              <div className="inline-flex items-center justify-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-bold uppercase text-white shadow-sm flex-shrink-0 whitespace-nowrap leading-none">
+              <div className="inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-bold uppercase text-on-primary shadow-sm flex-shrink-0 whitespace-nowrap leading-none">
                 <FileText className="h-3.5 w-3.5 text-primary flex-shrink-0" />
                 <span className="leading-none">TAX INVOICE</span>
               </div>
@@ -400,22 +403,22 @@ export default function InvoiceDetail() {
               {sale.invoiceNo}
             </p>
             <div className="flex justify-end items-center gap-1.5 text-xs text-muted mt-1">
-              <Calendar className="h-3.5 w-3.5 text-slate-400" />
+              <Calendar className="h-3.5 w-3.5 text-muted" />
               <span>Date: <strong>{formatDate(sale.date)}</strong></span>
             </div>
             <div className="mt-2 flex justify-end">
               {isPaid ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 text-xs font-bold shadow-sm leading-none">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-primary-light text-primary border border-primary/30 px-3 py-1 text-xs font-bold shadow-sm leading-none">
                   <CheckCircle2 className="h-3.5 w-3.5 flex-shrink-0" />
                   <span className="leading-none">PAID</span>
                 </span>
               ) : isPartial ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1 text-xs font-bold shadow-sm leading-none">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-warning-soft text-warning-foreground border border-warning/30 px-3 py-1 text-xs font-bold shadow-sm leading-none">
                   <Clock className="h-3.5 w-3.5 flex-shrink-0" />
                   <span className="leading-none">PARTIALLY PAID</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 text-red-700 border border-red-200 px-3 py-1 text-xs font-bold shadow-sm leading-none">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-danger-soft text-danger-foreground border border-danger/30 px-3 py-1 text-xs font-bold shadow-sm leading-none">
                   <AlertCircle className="h-3.5 w-3.5 flex-shrink-0" />
                   <span className="leading-none">UNPAID</span>
                 </span>
@@ -425,7 +428,7 @@ export default function InvoiceDetail() {
         </div>
 
         {/* Bill To & Dispatch Details Box */}
-        <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50/80 p-4 border border-border">
+        <div className="grid grid-cols-2 gap-4 rounded-xl bg-surface/80 p-4 border border-border">
           {/* Bill To Customer */}
           <div>
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-1.5 flex items-center gap-1">
@@ -446,7 +449,7 @@ export default function InvoiceDetail() {
               {sale.customerSnapshot?.gstin && (
                 <span>
                   GSTIN:{' '}
-                  <strong className="font-mono text-slate-800 font-bold">
+                  <strong className="font-mono text-text font-bold">
                     {sale.customerSnapshot.gstin}
                   </strong>
                 </span>
@@ -455,7 +458,7 @@ export default function InvoiceDetail() {
           </div>
 
           {/* Supply & Meta */}
-          <div className="border-l border-slate-200/80 pl-4 space-y-1.5 text-xs text-muted">
+          <div className="border-l border-border/80 pl-4 space-y-1.5 text-xs text-muted">
             <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-1.5">
               Invoice &amp; Supply Details
             </p>
@@ -474,7 +477,7 @@ export default function InvoiceDetail() {
             <div className="flex justify-between">
               <span>Settlement Mode:</span>
               <strong className="text-text flex items-center gap-1">
-                <CreditCard className="h-3 w-3 text-slate-400" />
+                <CreditCard className="h-3 w-3 text-muted" />
                 <span>{sale.paymentMode || 'Cash'}</span>
               </strong>
             </div>
@@ -485,7 +488,7 @@ export default function InvoiceDetail() {
         <div className="overflow-x-auto rounded-lg border border-border">
           <table className="w-full text-left text-sm border-collapse">
             <thead>
-              <tr className="bg-slate-900 text-white text-xs font-semibold uppercase tracking-wider">
+              <tr className="bg-primary-light text-text text-xs font-semibold uppercase tracking-wider">
                 <th className="py-3 px-3 w-10 text-center">#</th>
                 <th className="py-3 px-3">Item Description</th>
                 <th className="py-3 px-3 text-center">HSN</th>
@@ -497,11 +500,11 @@ export default function InvoiceDetail() {
                 <th className="py-3 px-3 text-right">Total Amount (₹)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border bg-white">
+            <tbody className="divide-y divide-border bg-card">
               {(sale.items || []).map((it, idx) => (
                 <tr
                   key={idx}
-                  className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50 hover:bg-slate-100/50'}
+                  className={idx % 2 === 0 ? 'bg-card' : 'bg-surface/50 hover:bg-surface/50'}
                 >
                   <td className="py-3 px-3 text-xs text-muted text-center">{idx + 1}</td>
                   <td className="py-3 px-3 font-semibold text-text">{it.productName}</td>
@@ -520,10 +523,10 @@ export default function InvoiceDetail() {
                   <td className="py-3 px-3 text-right tabular-nums font-medium text-text">
                     {formatCurrency(it.taxableAmount)}
                   </td>
-                  <td className="py-3 px-3 text-right tabular-nums text-xs font-semibold text-slate-700">
+                  <td className="py-3 px-3 text-right tabular-nums text-xs font-semibold text-text">
                     {it.gstRate}%
                   </td>
-                  <td className="py-3 px-3 text-right font-bold tabular-nums text-slate-900">
+                  <td className="py-3 px-3 text-right font-bold tabular-nums text-text">
                     {formatCurrency(it.amount)}
                   </td>
                 </tr>
@@ -536,7 +539,7 @@ export default function InvoiceDetail() {
         <div className="grid grid-cols-2 gap-6 pt-2 border-t border-border avoid-break">
           {/* Left Column: Words, Terms, Notes */}
           <div className="space-y-4">
-            <div className="rounded-lg bg-slate-50 p-3.5 border border-slate-200">
+            <div className="rounded-lg bg-surface p-3.5 border border-border">
               <p className="text-[11px] font-bold uppercase tracking-wider text-muted">
                 Invoice Total (in words):
               </p>
@@ -546,14 +549,14 @@ export default function InvoiceDetail() {
             </div>
 
             {sale.notes && (
-              <div className="rounded-lg bg-slate-50 p-3 text-xs text-muted border border-border">
+              <div className="rounded-lg bg-surface p-3 text-xs text-muted border border-border">
                 <span className="font-bold text-text block mb-1">Invoice Notes:</span>
                 {sale.notes}
               </div>
             )}
 
-            <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-3 text-[11px] text-muted space-y-1 avoid-break">
-              <div className="flex items-center gap-1 font-semibold text-slate-700">
+            <div className="rounded-lg border border-border bg-surface/60 p-3 text-[11px] text-muted space-y-1 avoid-break">
+              <div className="flex items-center gap-1 font-semibold text-text">
                 <ShieldCheck className="h-3.5 w-3.5 text-primary" />
                 <span>Terms &amp; Conditions</span>
               </div>
@@ -597,24 +600,24 @@ export default function InvoiceDetail() {
             )}
 
             {/* Total GST */}
-            <div className="flex justify-between text-xs text-slate-600 border-t border-slate-100 pt-1.5">
+            <div className="flex justify-between text-xs text-muted border-t border-border pt-1.5">
               <span>Total Tax Amount:</span>
-              <span className="font-semibold tabular-nums text-slate-800">
+              <span className="font-semibold tabular-nums text-text">
                 {formatCurrency(sale.igst || (sale.cgst + sale.sgst))}
               </span>
             </div>
 
             {/* Grand Total Highlight Box */}
-            <div className="flex justify-between items-center rounded-lg bg-slate-900 text-white p-3.5 font-bold shadow-sm">
+            <div className="flex justify-between items-center rounded-lg bg-primary text-on-primary p-3.5 font-bold shadow-sm">
               <span className="text-sm uppercase tracking-wide">Grand Total:</span>
-              <span className="text-xl tabular-nums text-sidebar-accent font-black">
+              <span className="text-xl tabular-nums text-primary font-black">
                 {formatCurrency(sale.grandTotal)}
               </span>
             </div>
 
             {/* Paid & Due Breakdown */}
-            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
-              <div className="flex justify-between text-emerald-700">
+            <div className="rounded-lg bg-surface border border-border p-3 space-y-1.5 text-xs">
+              <div className="flex justify-between text-primary">
                 <span className="font-semibold">
                   Amount Paid ({sale.paymentMode || 'Cash'}):
                 </span>
@@ -622,16 +625,16 @@ export default function InvoiceDetail() {
                   {formatCurrency(sale.paidAmount)}
                 </span>
               </div>
-              <div className="flex justify-between border-t border-slate-200/80 pt-1.5 font-bold">
-                <span className="text-slate-700">Balance Due:</span>
+              <div className="flex justify-between border-t border-border/80 pt-1.5 font-bold">
+                <span className="text-text">Balance Due:</span>
                 <span
                   className={`tabular-nums text-sm ${
-                    sale.dueAmount > 0 ? 'text-danger' : 'text-emerald-600'
+                    sale.dueAmount > 0 ? 'text-danger' : 'text-primary'
                   }`}
                 >
                   {formatCurrency(sale.dueAmount)}
                   {sale.dueAmount <= 0 && (
-                    <span className="ml-1 text-[11px] font-normal text-emerald-600">
+                    <span className="ml-1 text-[11px] font-normal text-primary">
                       (Settled)
                     </span>
                   )}
@@ -646,9 +649,9 @@ export default function InvoiceDetail() {
           <div className="text-[11px] text-muted italic">
             This is a computer generated invoice and does not require a physical seal if authorized digitally.
           </div>
-          <div className="text-center w-64 border-t border-slate-400 pt-2">
-            <p className="text-xs font-bold text-slate-900 uppercase">
-              For {settings.businessName || 'Sibham Enterprises'}
+          <div className="text-center w-64 border-t border-muted pt-2">
+            <p className="text-xs font-bold text-text uppercase">
+              For {settings.businessName || 'Building Junction'}
             </p>
             <p className="text-[11px] text-muted mt-1">Authorized Signatory</p>
           </div>
@@ -658,7 +661,7 @@ export default function InvoiceDetail() {
 
       {/* Past Bill Attachment Card (Shown only for Historical / Past Bills) */}
       {sale.isHistorical && (
-        <div className="print:hidden rounded-xl border border-border bg-surface p-5 shadow-sm space-y-3">
+        <div className="print:hidden rounded-xl border border-border bg-card p-5 shadow-sm space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-primary" />
@@ -716,7 +719,7 @@ export default function InvoiceDetail() {
           </p>
 
           {deleteError && (
-            <div className="rounded-lg bg-red-50 p-3 text-xs text-danger border border-red-200">
+            <div className="rounded-lg bg-danger-soft p-3 text-xs text-danger border border-danger/30">
               {deleteError}
             </div>
           )}

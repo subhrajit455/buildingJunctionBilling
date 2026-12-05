@@ -7,13 +7,55 @@ const Settings = require('../models/Settings');
 const StockMovement = require('../models/StockMovement');
 const LedgerEntry = require('../models/LedgerEntry');
 const { generateInvoiceNo } = require('../utils/counter');
-const { calculateGstTotals } = require('../utils/gst');
-const { round, roundBaseQty } = require('../utils/money');
+const { calculateGstTotals, round, roundBaseQty, sumRounded } = require('../utils/money');
 const { parseTransactionDate } = require('../utils/date');
 const { deleteFromVaisBucket } = require('./vaisBucketService');
 const customerService = require('./customerService');
 
 const escapeRegex = (text) => text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+const getStockMode = (mode) => (mode === 'NO_STOCK' ? 'NO_STOCK' : 'STOCK');
+
+const serializeSale = (sale) => {
+  if (!sale) return sale;
+  return {
+    ...sale,
+    stockMode: getStockMode(sale.stockMode),
+    items: (sale.items || []).map((item) => ({
+      ...item,
+      productId: item.productId || item.product || null,
+      description: item.description || item.productName || '',
+      qty: item.qty ?? item.quantity,
+      discount: item.discount ?? 0,
+      gstPercent: item.gstPercent ?? item.gstRate ?? 0,
+      lineTotal: item.lineTotal ?? item.amount,
+      costAtSale: item.costAtSale ?? null,
+      costKnown: item.costKnown ?? false,
+    })),
+  };
+};
+
+const toSaleItemDocument = (item) => ({
+  product: item.product || null,
+  productId: item.product || null,
+  productName: item.productName,
+  description: item.description || item.productName,
+  hsn: item.hsn || '',
+  unit: item.unit,
+  factor: item.factor,
+  quantity: item.quantity,
+  qty: item.quantity,
+  rate: round(item.rate),
+  discount: item.discount,
+  baseQty: item.baseQty,
+  gstRate: item.gstRate,
+  gstPercent: item.gstRate,
+  taxableAmount: item.taxableAmount,
+  gstAmount: item.gstAmount,
+  amount: item.lineTotal,
+  lineTotal: item.lineTotal,
+  costAtSale: item.costAtSale ?? null,
+  costKnown: Boolean(item.costKnown),
+});
 
 /**
  * Creates a sales invoice in a single MongoDB transaction.
@@ -27,6 +69,7 @@ const createSale = async (data) => {
 
   try {
     const isHistorical = Boolean(data.isHistorical);
+    const stockMode = getStockMode(data.stockMode);
 
     // 0. If converting from quotation, validate it exists and is open
     let quotation = null;
@@ -80,8 +123,9 @@ const createSale = async (data) => {
           (u) => u.name.toLowerCase() === (item.unit || '').toLowerCase()
         );
         const factor = productUnit ? Number(productUnit.factor) : 1;
-        const quantity = Number(item.quantity);
+        const quantity = Number(item.quantity ?? item.qty);
         const rate = Number(item.rate);
+        const discount = Number(item.discount) || 0;
 
         if (quantity <= 0) {
           throw new Error(`Quantity for "${product.name}" must be greater than 0`);
@@ -91,32 +135,48 @@ const createSale = async (data) => {
         }
 
         const baseQty = roundBaseQty(quantity * factor);
-        productStockNeeded.set(
-          prodIdStr,
-          round(productStockNeeded.get(prodIdStr) + baseQty, 4)
-        );
+        if (stockMode === 'STOCK') {
+          productStockNeeded.set(
+            prodIdStr,
+            roundBaseQty(productStockNeeded.get(prodIdStr) + baseQty)
+          );
+        }
 
-        const gstRate = item.gstRate !== undefined ? Number(item.gstRate) : product.gstRate;
+        const gstRate = Number(item.gstPercent ?? item.gstRate ?? product.gstRate);
+        const description = (item.description || item.productName || product.name).trim();
 
         rawItems.push({
           product: product._id,
-          productName: product.name,
+          productName: description || product.name,
+          description: description || product.name,
           hsn: product.hsn || '',
           unit: item.unit || product.baseUnit,
           factor,
           quantity,
           rate,
+          discount,
           baseQty,
           gstRate,
+          costAtSale:
+            stockMode === 'STOCK'
+              ? round(Number(product.avgCost) || 0)
+              : item.costRate == null
+              ? null
+              : round(item.costRate),
+          costKnown: stockMode === 'STOCK' || item.costRate != null,
         });
       } else {
+        if (stockMode === 'STOCK' && data.stockMode === 'STOCK' && !isHistorical) {
+          throw new Error('Select a product for stock invoices');
+        }
         // Free-text / custom self-input product (not added to inventory)
-        const productName = (item.productName || '').trim();
+        const productName = (item.description || item.productName || '').trim();
         if (!productName) {
           throw new Error('Product name is required for each line item');
         }
-        const quantity = Number(item.quantity);
+        const quantity = Number(item.quantity ?? item.qty);
         const rate = Number(item.rate);
+        const discount = Number(item.discount) || 0;
 
         if (quantity <= 0) {
           throw new Error(`Quantity for "${productName}" must be greater than 0`);
@@ -127,24 +187,31 @@ const createSale = async (data) => {
 
         const factor = 1;
         const baseQty = roundBaseQty(quantity);
-        const gstRate = item.gstRate !== undefined ? Number(item.gstRate) : 0;
+        const gstRate = Number(item.gstPercent ?? item.gstRate ?? 0);
 
         rawItems.push({
           product: null,
           productName,
+          description: productName,
           hsn: (item.hsn || '').trim(),
           unit: (item.unit || 'pcs').trim(),
           factor,
           quantity,
           rate,
+          discount,
           baseQty,
           gstRate,
+          costAtSale:
+            stockMode === 'NO_STOCK' && item.costRate != null
+              ? round(item.costRate)
+              : null,
+          costKnown: stockMode === 'NO_STOCK' && item.costRate != null,
         });
       }
     }
 
     // 4. Stock validation: Check aggregated quantities against available stock (Skip for historical past records)
-    if (!isHistorical) {
+    if (stockMode === 'STOCK' && !isHistorical) {
       for (const [prodIdStr, neededBaseQty] of productStockNeeded.entries()) {
         const product = productDocsMap.get(prodIdStr);
         if (neededBaseQty > product.currentStock) {
@@ -161,6 +228,9 @@ const createSale = async (data) => {
       customerState: customer.state,
       businessState,
     });
+    if (gstCalc.items.some((item) => !item.discountValid)) {
+      throw new Error('Line discount cannot exceed the line amount');
+    }
 
     const subtotal = gstCalc.subtotal;
     const cgst = gstCalc.cgst;
@@ -203,10 +273,7 @@ const createSale = async (data) => {
       ];
     }
 
-    const paidAmount = round(
-      paymentsList.reduce((sum, p) => sum + p.amount, 0),
-      2
-    );
+    const paidAmount = sumRounded(paymentsList.map((payment) => payment.amount));
 
     if (paidAmount < 0) {
       throw new Error('Paid amount cannot be negative');
@@ -222,7 +289,7 @@ const createSale = async (data) => {
     // 7. Deduct stock and prepare StockMovements (Skip for historical past records)
     const stockMovements = [];
 
-    if (!isHistorical) {
+    if (stockMode === 'STOCK' && !isHistorical) {
       // First update the product documents in database
       for (const [prodIdStr, neededBaseQty] of productStockNeeded.entries()) {
         const product = productDocsMap.get(prodIdStr);
@@ -241,7 +308,7 @@ const createSale = async (data) => {
           type: 'sale',
           baseQty: -item.baseQty,
           stockAfter: product.currentStock,
-          rate: item.rate,
+          rate: round(item.rate),
           refType: 'sale',
           refId: invoiceNo,
           note: `Sale Invoice ${invoiceNo}`,
@@ -267,24 +334,12 @@ const createSale = async (data) => {
       [
         {
           invoiceNo,
+          stockMode,
           isHistorical,
           date: saleDate,
           customer: customer._id,
           customerSnapshot,
-          items: gstCalc.items.map((it) => ({
-            product: it.product || null,
-            productName: it.productName,
-            hsn: it.hsn,
-            unit: it.unit,
-            factor: it.factor,
-            quantity: it.quantity,
-            rate: it.rate,
-            baseQty: it.baseQty,
-            gstRate: it.gstRate,
-            taxableAmount: it.taxableAmount,
-            gstAmount: it.gstAmount,
-            amount: it.amount,
-          })),
+          items: gstCalc.items.map(toSaleItemDocument),
           subtotal,
           cgst,
           sgst,
@@ -420,7 +475,7 @@ const getSales = async ({ search = '', sortBy, sortOrder, page = 1, limit = 20 }
   ]);
 
   return {
-    data: sales,
+    data: sales.map(serializeSale),
     pagination: {
       total,
       page: pageNum,
@@ -440,7 +495,7 @@ const getSaleById = async (id) => {
   if (!sale) {
     throw new Error('Invoice not found');
   }
-  return sale;
+  return serializeSale(sale);
 };
 
 /**
@@ -462,6 +517,8 @@ const updateSale = async (id, data) => {
     }
 
     const oldCustomerId = sale.customer;
+    const previousStockMode = getStockMode(sale.stockMode);
+    const stockMode = getStockMode(data.stockMode ?? sale.stockMode);
 
     // 1. Validate Customer
     const customer = await Customer.findById(data.customerId).session(session);
@@ -477,7 +534,7 @@ const updateSale = async (id, data) => {
     const businessState = settings?.state || '';
 
     // 3. Revert old stock deduction (unless historical invoice)
-    if (!sale.isHistorical) {
+    if (!sale.isHistorical && previousStockMode === 'STOCK') {
       for (const oldItem of sale.items) {
         if (!oldItem.product) continue;
         const prod = await Product.findById(oldItem.product).session(session);
@@ -525,8 +582,9 @@ const updateSale = async (id, data) => {
           (u) => u.name.toLowerCase() === (item.unit || '').toLowerCase()
         );
         const factor = productUnit ? Number(productUnit.factor) : 1;
-        const quantity = Number(item.quantity);
+        const quantity = Number(item.quantity ?? item.qty);
         const rate = Number(item.rate);
+        const discount = Number(item.discount) || 0;
 
         if (quantity <= 0) {
           throw new Error(`Quantity for "${product.name}" must be greater than 0`);
@@ -536,49 +594,75 @@ const updateSale = async (id, data) => {
         }
 
         const baseQty = roundBaseQty(quantity * factor);
-        productStockNeeded.set(
-          prodIdStr,
-          roundBaseQty(productStockNeeded.get(prodIdStr) + baseQty)
-        );
+        if (stockMode === 'STOCK') {
+          productStockNeeded.set(
+            prodIdStr,
+            roundBaseQty(productStockNeeded.get(prodIdStr) + baseQty)
+          );
+        }
 
-        const gstRate =
-          item.gstRate !== undefined ? Number(item.gstRate) : product.gstRate;
+        const gstRate = Number(item.gstPercent ?? item.gstRate ?? product.gstRate);
+        const description = (item.description || item.productName || product.name).trim();
 
         rawItems.push({
           product: product._id,
-          productName: product.name,
+          productName: description || product.name,
+          description: description || product.name,
           hsn: product.hsn || '',
           unit: item.unit || product.baseUnit,
           factor,
           quantity,
           rate,
+          discount,
           baseQty,
           gstRate,
+          costAtSale:
+            stockMode === 'STOCK'
+              ? round(Number(product.avgCost) || 0)
+              : item.costRate == null
+              ? null
+              : round(item.costRate),
+          costKnown: stockMode === 'STOCK' || item.costRate != null,
         });
       } else {
+        if (stockMode === 'STOCK' && data.stockMode === 'STOCK' && !sale.isHistorical) {
+          throw new Error('Select a product for stock invoices');
+        }
         // Custom one-off item without productId
-        const quantity = Number(item.quantity);
+        const productName = (item.description || item.productName || '').trim();
+        if (!productName) {
+          throw new Error('Product name is required for each line item');
+        }
+        const quantity = Number(item.quantity ?? item.qty);
         const rate = Number(item.rate);
         const factor = Number(item.factor) || 1;
+        const discount = Number(item.discount) || 0;
         const baseQty = roundBaseQty(quantity * factor);
-        const gstRate = Number(item.gstRate) || 0;
+        const gstRate = Number(item.gstPercent ?? item.gstRate ?? 0);
 
         rawItems.push({
           product: null,
-          productName: item.productName || 'Custom Item',
+          productName,
+          description: productName,
           hsn: item.hsn || '',
           unit: item.unit || 'unit',
           factor,
           quantity,
           rate,
+          discount,
           baseQty,
           gstRate,
+          costAtSale:
+            stockMode === 'NO_STOCK' && item.costRate != null
+              ? round(item.costRate)
+              : null,
+          costKnown: stockMode === 'NO_STOCK' && item.costRate != null,
         });
       }
     }
 
     // 5. Stock check and deduction (skip if historical past record)
-    if (!sale.isHistorical) {
+    if (!sale.isHistorical && stockMode === 'STOCK') {
       for (const [prodIdStr, neededQty] of productStockNeeded.entries()) {
         const product = productDocsMap.get(prodIdStr);
         if (product.currentStock < neededQty) {
@@ -604,7 +688,7 @@ const updateSale = async (id, data) => {
               type: 'sale',
               baseQty: -item.baseQty,
               stockAfter: newStock,
-              rate: round(item.rate / item.factor, 4),
+              rate: round(item.rate / item.factor),
               refType: 'sale',
               refId: sale.invoiceNo || sale._id,
               note: `Invoice ${sale.invoiceNo}`,
@@ -622,6 +706,9 @@ const updateSale = async (id, data) => {
       customerState: customer.state,
       businessState,
     });
+    if (gstCalc.items.some((item) => !item.discountValid)) {
+      throw new Error('Line discount cannot exceed the line amount');
+    }
 
     const subtotal = gstCalc.subtotal;
     const cgst = gstCalc.cgst;
@@ -710,21 +797,9 @@ const updateSale = async (id, data) => {
       state: customer.state || '',
       gstin: customer.gstin || '',
     };
+    sale.stockMode = stockMode;
     sale.date = invoiceDate;
-    sale.items = gstCalc.items.map((it) => ({
-      product: it.product,
-      productName: it.productName,
-      hsn: it.hsn,
-      unit: it.unit,
-      factor: it.factor,
-      quantity: it.quantity,
-      rate: it.rate,
-      baseQty: it.baseQty,
-      gstRate: it.gstRate,
-      taxableAmount: it.taxableAmount,
-      gstAmount: it.gstAmount,
-      amount: it.amount,
-    }));
+    sale.items = gstCalc.items.map(toSaleItemDocument);
     sale.subtotal = subtotal;
     sale.cgst = cgst;
     sale.sgst = sgst;
@@ -779,12 +854,16 @@ const deleteSale = async (id) => {
     const cancelDate = new Date();
 
     // 1. Restore product stock and record reversing StockMovements (skip if historical past record)
-    if (!sale.isHistorical) {
+    if (!sale.isHistorical && getStockMode(sale.stockMode) === 'STOCK') {
       for (const item of sale.items) {
-        if (!item.product) continue;
-        const product = await Product.findById(item.product).session(session);
+        const productId = item.productId || item.product;
+        if (!productId) continue;
+        const product = await Product.findById(productId).session(session);
         if (product) {
-          const newStock = round(product.currentStock + item.baseQty, 4);
+          const baseQty =
+            item.baseQty ??
+            roundBaseQty(Number(item.qty ?? item.quantity) * Number(item.factor || 1));
+          const newStock = roundBaseQty(product.currentStock + baseQty);
           product.currentStock = newStock;
           await product.save({ session });
 
@@ -793,9 +872,9 @@ const deleteSale = async (id) => {
               {
                 product: product._id,
                 type: 'sale_cancel',
-                baseQty: item.baseQty,
+                baseQty,
                 stockAfter: newStock,
-                rate: item.rate,
+                rate: round(item.rate),
                 refType: 'sale_cancel',
                 refId: sale.invoiceNo,
                 note: `Invoice deleted: ${sale.invoiceNo}`,

@@ -7,11 +7,11 @@ export default function Badge({
   className = '',
 }) {
   const variants = {
-    default: 'bg-slate-100 text-text border border-border',
-    success: 'bg-emerald-50 text-success border border-emerald-200',
-    danger: 'bg-red-50 text-danger border border-red-200',
-    warning: 'bg-amber-50 text-warning border border-amber-200',
-    info: 'bg-blue-50 text-info border border-blue-200',
+    default: 'bg-card text-text border border-border',
+    success: 'bg-success-soft text-success-foreground border border-success/30',
+    danger: 'bg-danger-soft text-danger-foreground border border-danger/30',
+    warning: 'bg-warning-soft text-warning-foreground border border-warning/30',
+    info: 'bg-primary-light text-text border border-primary/30',
   };
 
   const sizes = {

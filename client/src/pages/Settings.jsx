@@ -25,7 +25,7 @@ export default function Settings() {
   // -------------------------------------------------------------
   // 1. BUSINESS SETTINGS STATE
   // -------------------------------------------------------------
-  const [businessName, setBusinessName] = useState('');
+  const [businessName, setBusinessName] = useState('Building Junction');
   const [gstin, setGstin] = useState('');
   const [state, setState] = useState('Maharashtra');
   const [address, setAddress] = useState('');
@@ -47,7 +47,7 @@ export default function Settings() {
 
   useEffect(() => {
     if (settingsResponse) {
-      setBusinessName(settingsResponse.businessName || '');
+      setBusinessName(settingsResponse.businessName || 'Building Junction');
       setGstin(settingsResponse.gstin || '');
       setState(settingsResponse.state || 'Maharashtra');
       setAddress(settingsResponse.address || '');
@@ -181,11 +181,11 @@ export default function Settings() {
               </div>
               <div>
                 <p className="text-xs font-medium text-muted uppercase tracking-wider">Email</p>
-                <p className="text-sm font-medium text-text mt-0.5">{user?.email || 'admin@construction.local'}</p>
+                <p className="text-sm font-medium text-text mt-0.5">{user?.email || 'Not set'}</p>
               </div>
               <div>
                 <p className="text-xs font-medium text-muted uppercase tracking-wider">Role</p>
-                <span className="mt-1 inline-flex items-center rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-text">
+                <span className="mt-1 inline-flex items-center rounded bg-surface px-2 py-0.5 text-xs font-semibold text-text">
                   Single Administrator
                 </span>
               </div>
@@ -210,14 +210,14 @@ export default function Settings() {
             <form onSubmit={handleBusinessSubmit}>
               <CardBody className="space-y-4">
                 {businessError && (
-                  <div className="flex items-start gap-2.5 rounded border border-red-200 bg-red-50 p-3 text-sm text-danger">
+                  <div className="flex items-start gap-2.5 rounded border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
                     <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
                     <span>{businessError}</span>
                   </div>
                 )}
 
                 {businessSuccess && (
-                  <div className="flex items-start gap-2.5 rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-success">
+                  <div className="flex items-start gap-2.5 rounded border border-primary/30 bg-primary-light p-3 text-sm text-success">
                     <CheckCircle2 className="h-5 w-5 flex-shrink-0 mt-0.5" />
                     <span>{businessSuccess}</span>
                   </div>
@@ -225,7 +225,7 @@ export default function Settings() {
 
                 <Input
                   label="Business / Shop Name"
-                  placeholder="e.g. Royal Building Materials"
+                  placeholder="Building Junction"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
                   required
@@ -275,42 +275,14 @@ export default function Settings() {
                   </label>
                   <textarea
                     rows={2}
-                    className="w-full rounded border border-border bg-surface px-3 py-2 text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
-                    placeholder="e.g. Shop No. 4, Station Road, Pune, Maharashtra 411001"
+                    className="w-full rounded border border-border bg-card px-3 py-2 text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                    placeholder="e.g. 42 Market Street, City, State, postal code"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                   />
                 </div>
 
-                <div className="pt-4 border-t border-border">
-                  <div className="flex items-center gap-2 mb-1">
-                    <Cloud className="w-4 h-4 text-primary" />
-                    <span className="text-sm font-semibold text-text">Cloud Storage (Vais Bucket)</span>
-                  </div>
-                  <p className="text-xs text-muted mb-3">
-                    Used to upload and store past bill attachments (images and PDFs) via Vais Bucket.
-                  </p>
-                  <Input
-                    label="Vais Bucket API Key (Optional)"
-                    id="vaisBucketApiKey"
-                    name="vaisBucketApiKey"
-                    type={showApiKey ? 'text' : 'password'}
-                    placeholder="Enter Vais Bucket API Key"
-                    value={vaisBucketApiKey}
-                    onChange={(e) => setVaisBucketApiKey(e.target.value)}
-                    helperText="Can also be configured in server/.env via VAIS_BUCKET_API_KEY"
-                    rightElement={
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        onClick={() => setShowApiKey((prev) => !prev)}
-                        className="text-muted hover:text-text p-1"
-                      >
-                        {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    }
-                  />
-                </div>
+                
               </CardBody>
 
               <CardFooter className="flex justify-end border-t border-border pt-4">
@@ -340,14 +312,14 @@ export default function Settings() {
             <form onSubmit={handlePasswordSubmit}>
               <CardBody className="space-y-4">
                 {passwordServerError && (
-                  <div className="flex items-start gap-2.5 rounded border border-red-200 bg-red-50 p-3 text-sm text-danger">
+                  <div className="flex items-start gap-2.5 rounded border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
                     <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
                     <span>{passwordServerError}</span>
                   </div>
                 )}
 
                 {passwordSuccessMessage && (
-                  <div className="flex items-start gap-2.5 rounded border border-emerald-200 bg-emerald-50 p-3 text-sm text-success">
+                  <div className="flex items-start gap-2.5 rounded border border-primary/30 bg-primary-light p-3 text-sm text-success">
                     <CheckCircle2 className="h-5 w-5 flex-shrink-0 mt-0.5" />
                     <span>{passwordSuccessMessage}</span>
                   </div>

@@ -1,6 +1,6 @@
-# Construction Inventory & Billing System (MERN)
+# Building Junction — Business Management (MERN)
 
-A modern full-stack ERP & Billing platform for construction materials management.
+A modern full-stack platform for product, inventory, purchasing, sales, and billing management.
 
 ---
 
@@ -28,7 +28,10 @@ A modern full-stack ERP & Billing platform for construction materials management
 │   │   ├── healthRoutes.js       # /api/health & /api/health/db
 │   │   └── index.js              # Central API router with requireAuth protection
 │   ├── scripts/
-│   │   └── seedAdmin.js          # npm run seed:admin script
+│   │   ├── seedAdmin.js          # npm run seed:admin script
+│   │   ├── seedDemoData.js       # Safe, local-only demo data seeder
+│   │   └── migrations/
+│   │       └── backfillSaleStockMode.js # Backfills legacy invoice mode and line fields
 │   ├── .env.example
 │   ├── .env
 │   ├── package.json
@@ -84,6 +87,20 @@ A modern full-stack ERP & Billing platform for construction materials management
 
 ---
 
+## Invoice stock-mode migration
+
+Legacy invoices default to `STOCK` for API compatibility. Run the migration once
+from the `server` directory to persist that default and backfill the new line
+item fields:
+
+```powershell
+npm run migrate:invoice-stock-mode
+```
+
+The migration does not replay stock movements or alter existing inventory.
+
+---
+
 ## 🍃 Local MongoDB Replica Set Setup (`rs0`)
 
 Mongoose sessions and multi-document transactions require a replica set. Even on a single development machine, MongoDB can run as a **single-node replica set**.
@@ -134,7 +151,7 @@ It should return `1`
 In `server/.env`:
 ```env
 ADMIN_NAME=Super Admin
-ADMIN_EMAIL=admin@construction.local
+ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=AdminPassword123!
 ```
 
@@ -144,6 +161,24 @@ cd server
 npm run seed:admin
 ```
 *If the admin user already exists, the script safely skips creation.*
+
+---
+
+## Local Demo Data
+
+The demo seeder adds 48 tagged documents across customers, suppliers, products,
+purchases, sales, quotations, and expenses. It is insert-only and uses the
+existing transaction-backed services for purchases and invoices, so inventory
+movements and ledgers remain consistent. Re-running it skips records already
+tagged with `BJ-DEMO-2026`.
+
+The script refuses remote MongoDB hosts and requires a replica set. Review
+`MONGODB_URI` in `server/.env` before running it:
+
+```powershell
+cd server
+npm run seed:demo-data -- --confirm-local
+```
 
 ---
 
@@ -176,12 +211,12 @@ The client will start on `http://localhost:5173`.
    - Submitting empty email or invalid email shows inline validation errors.
    - Click the eye icon in the password field to toggle password visibility.
 3. **Test Invalid Login:**
-   - Attempt login with `admin@construction.local` and an incorrect password.
+   - Attempt login with `admin@example.com` and an incorrect password.
    - Shows generic error message: `Invalid email or password`.
 4. **Test Rate Limiter:**
    - Submitting 10 wrong login attempts within 15 minutes triggers a 429 rate limit response: `Too many login attempts. Please try again after 15 minutes.`
 5. **Test Successful Login:**
-   - Enter `admin@construction.local` and `AdminPassword123!`.
+   - Enter `admin@example.com` and `AdminPassword123!`.
    - Browser receives an `httpOnly`, `sameSite=lax` cookie named `token`.
    - Client redirects smoothly to `/dashboard`.
 6. **Verify Top Bar & Profile:**
@@ -204,8 +239,12 @@ The client will start on `http://localhost:5173`.
 
 ## 📦 Products Module (Multi-Unit Conversion)
 
-### Master Units List
-`bag, kg, ton, quintal, piece, brass, trolley, sq ft, sq m, cu ft, cu m, meter, feet, litre, bundle, box, set` (Available via `GET /api/meta/units`).
+### Product Units
+- Unit names are entered by the admin and are not restricted to a preset list.
+- Each product has a base unit; additional units can be added later from product unit settings.
+- A new unit defaults to a factor of `1` when no conversion is needed. When units differ, provide the number of base units represented by one added unit.
+- The base unit remains factor `1`, and unit names must be unique within a product so inventory conversions stay consistent.
+- `GET /api/meta/units` remains available as a backward-compatible list of general suggestions (pieces, units, weight, length, volume, and packaging); custom units remain supported.
 
 ### Endpoints
 - `GET /api/products`: Search by name, filter by category & status, with pagination.
@@ -255,3 +294,42 @@ Run Vitest on the local replica set:
 cd server
 npm test
 ```
+
+---
+
+## Building Junction Dashboard Analytics
+
+The dashboard retains its existing summary metrics and adds data-backed revenue, financial comparison, payment collection, and inventory-health visualizations.
+
+### Dashboard API
+- `GET /api/dashboard`: Existing dashboard metrics, including `totalCollected` (customer-ledger receipts), `totalDue` (current receivables), and `collectedSales` (receipts applied to customer balances, excluding advances still held).
+- `GET /api/dashboard/analytics?range=7d|30d|6m|12m`: Zero-filled revenue trend buckets and sales, active purchase, and active expense totals for the selected period. The 7-day and 30-day ranges use daily buckets; 6-month and 12-month ranges use monthly buckets. Cancelled purchases and expenses are excluded.
+
+## Building Junction: Other Expenses
+
+The protected **Expenses** module is organized into Overview, All Expenses, Categories, Recurring Expenses, and Reports pages. It supports titled expenses, due dates, vendor/payee and transaction details, descriptions, notes, and optional JPG/PNG/WEBP/PDF receipts (maximum 15 MB). Expense records remain separate from supplier purchases.
+
+### Expense routes
+- `/expenses`: Overview dashboard with actual expense KPIs, trends, category and payment-status charts, recent expenses, upcoming due dates, and overdue alerts.
+- `/expenses/all`: Searchable, sortable, filterable expense list with CSV/PDF exports.
+- `/expenses/new`, `/expenses/:id/edit`, `/expenses/:id`: Create, edit, and detail/payment-history pages.
+- `/expenses/categories`, `/expenses/recurring`, `/expenses/reports`: Category management, recurring schedules, and filtered financial reports.
+
+Older expense records without payment history are treated as unpaid (paid amount `0`); no historical payments are inferred. Paid and remaining balances are derived from separate payment records. Overdue is calculated from the due date and outstanding balance. Cancelling an expense is a soft cancellation and preserves its audit history.
+
+### Expense API
+- `GET /api/expenses?from=&to=&category=&search=&paymentStatus=&paymentMethod=&status=&sortBy=&sortOrder=&page=&limit=`: Paginated expense records. Record `status` accepts `active` (default), `cancelled`, or `all`; payment status accepts `paid`, `pending`, `partial`, or `overdue`.
+- `GET /api/expenses/analytics?from=&to=`: Server-calculated period total, monthly trend, category totals, and payment-method totals. Cancelled expenses are excluded.
+- `GET /api/expenses/overview?range=7d|30d|6m|12m`: Dashboard KPIs and chart/alert datasets.
+- `GET /api/expenses/reports?from=&to=&category=&payee=&paymentStatus=&paymentMethod=`: Filtered summaries, trends, comparisons, and records (up to 5,000; narrow filters for larger datasets).
+- `POST /api/expenses`: Create an expense. Amounts are rounded to two decimals on the server; optional initial payments are recorded separately.
+- `PUT /api/expenses/:id`: Update an active expense.
+- `PATCH /api/expenses/:id/cancel`: Soft-cancel an expense; it remains available in records but is excluded from analytics.
+- `GET /api/expenses/categories?status=&search=&page=&limit=`, `POST /api/expenses/categories`, `PUT /api/expenses/categories/:id`, `PATCH /api/expenses/categories/:id/status`: Manage categories. Categories referenced by records are deactivated rather than deleted; renames update expense and recurring references transactionally.
+- `POST /api/expenses/:id/payments`: Record a payment with an idempotency key. The payment and expense balance/audit update run in one MongoDB transaction.
+- `GET /api/expenses/recurring?status=&search=`, `POST /api/expenses/recurring`, `PUT /api/expenses/recurring/:id`, `PATCH /api/expenses/recurring/:id/status`: Manage recurring schedules.
+- `POST /api/expenses/upload-receipt`: Upload a receipt using the configured VaisBucket integration.
+
+Expense receipt uploads require `VAIS_BUCKET_API_KEY` in `server/.env` or the existing VaisBucket setting in the app.
+
+The server starts a recurring-expense worker after connecting to MongoDB. It polls once per minute, catches up due occurrences (up to 250 per tick), and uses a unique schedule/occurrence key plus a transaction to prevent duplicate generated expenses. MongoDB transactions require a replica set or compatible cluster. Reminder preferences are stored, but notifications are not implemented.

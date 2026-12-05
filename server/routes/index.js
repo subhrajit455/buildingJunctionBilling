@@ -13,6 +13,7 @@ const saleRoutes = require('./saleRoutes');
 const quotationRoutes = require('./quotationRoutes');
 const settingsRoutes = require('./settingsRoutes');
 const dashboardRoutes = require('./dashboardRoutes');
+const expenseRoutes = require('./expenseRoutes');
 const { requireAuth } = require('../middleware/authMiddleware');
 const { getPdf } = require('../utils/pdfTempStore');
 
@@ -36,6 +37,7 @@ router.use(requireAuth);
 
 // Protected application modules
 router.use('/dashboard', dashboardRoutes);
+router.use('/expenses', expenseRoutes);
 router.use('/meta', metaRoutes);
 router.use('/products', productRoutes);
 router.use('/suppliers', supplierRoutes);

@@ -23,12 +23,14 @@ import Spinner from '../components/ui/Spinner';
 import CustomerModal from '../components/customers/CustomerModal';
 import ProductModal from '../components/products/ProductModal';
 import ManageUnitsModal from '../components/products/ManageUnitsModal';
+import useUnsavedChanges from '../hooks/useUnsavedChanges';
 
 export default function NewQuotation() {
   const { id } = useParams();
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { markDirty, confirmDiscard } = useUnsavedChanges();
 
   // Modals state
   const [isCustomerModalOpen, setIsCustomerModalOpen] = useState(false);
@@ -569,7 +571,7 @@ export default function NewQuotation() {
 
   if (isEditMode && quotationError) {
     return (
-      <div className="p-8 text-center max-w-lg mx-auto bg-surface rounded-xl border border-border shadow-sm">
+      <div className="p-8 text-center max-w-lg mx-auto bg-card rounded-xl border border-border shadow-sm">
         <AlertCircle className="h-10 w-10 text-danger mx-auto mb-3" />
         <h2 className="text-base font-semibold text-text">Failed to load quotation</h2>
         <p className="text-sm text-muted mt-1">
@@ -588,14 +590,20 @@ export default function NewQuotation() {
   }
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-16">
-      {/* Top Header */}
+    <div
+      className="mx-auto w-full max-w-6xl space-y-6 pb-16"
+      onClickCapture={markDirty}
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate('/quotations')}
+            onClick={() =>
+              confirmDiscard(() =>
+                navigate(isEditMode ? `/quotations/${id}` : '/quotations')
+              )
+            }
             className="gap-2 text-muted hover:text-text"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -615,7 +623,7 @@ export default function NewQuotation() {
       </div>
 
       {serverError && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-danger text-sm flex items-start gap-3">
+        <div className="p-4 rounded-lg bg-danger-soft border border-danger/30 text-danger text-sm flex items-start gap-3">
           <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
           <div className="flex-1">
             <span className="font-semibold block">Notice</span>
@@ -624,14 +632,18 @@ export default function NewQuotation() {
           <button
             type="button"
             onClick={() => setServerError('')}
-            className="text-danger hover:text-red-900"
+            className="text-danger hover:text-danger-foreground"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form
+        onSubmit={handleSubmit}
+        onChangeCapture={markDirty}
+        className="space-y-6"
+      >
         {/* Customer & Quotation Info Card */}
         <Card>
           <CardHeader className="border-b border-border py-3 px-5">
@@ -678,8 +690,8 @@ export default function NewQuotation() {
 
                   {/* Customer Dropdown */}
                   {isCustomerSearchOpen && (
-                    <div className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-md border border-border bg-surface shadow-lg">
-                      <div className="p-2 border-b border-border bg-slate-50">
+                    <div className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-md border border-border bg-card shadow-lg">
+                      <div className="p-2 border-b border-border bg-surface">
                         <Button
                           type="button"
                           variant="ghost"
@@ -708,8 +720,8 @@ export default function NewQuotation() {
                         filteredCustomers.map((cust) => (
                           <div
                             key={cust._id}
-                            className={`px-3 py-2 text-xs cursor-pointer hover:bg-slate-100 flex items-center justify-between border-b border-slate-50 ${
-                              customerId === cust._id ? 'bg-orange-50 font-medium' : ''
+                            className={`px-3 py-2 text-xs cursor-pointer hover:bg-surface flex items-center justify-between border-b border-border ${
+                              customerId === cust._id ? 'bg-warning-soft font-medium' : ''
                             }`}
                             onClick={() => {
                               setCustomerId(cust._id);
@@ -734,7 +746,7 @@ export default function NewQuotation() {
                 </div>
 
                 {selectedCustomer && (
-                  <div className="mt-2 text-xs text-muted bg-slate-50 p-2.5 rounded-lg border border-border">
+                  <div className="mt-2 text-xs text-muted bg-surface p-2.5 rounded-lg border border-border">
                     <div className="text-text font-medium">{selectedCustomer.name}</div>
                     <div>{selectedCustomer.address || 'No address registered'}</div>
                     <div className="flex gap-2 text-[11px] mt-0.5">
@@ -803,7 +815,7 @@ export default function NewQuotation() {
               />
 
               {isSearchOpen && (
-                <div className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-md border border-border bg-surface shadow-lg">
+                <div className="absolute z-20 left-0 right-0 mt-1 max-h-56 overflow-auto rounded-md border border-border bg-card shadow-lg">
                   {searchResults.length === 0 ? (
                     <div className="p-3 text-center text-xs text-muted">
                       {productSearch.trim()
@@ -814,7 +826,7 @@ export default function NewQuotation() {
                     searchResults.map((prod) => (
                       <div
                         key={prod._id}
-                        className="px-3 py-2 text-xs cursor-pointer hover:bg-slate-100 flex items-center justify-between border-b border-slate-50"
+                        className="px-3 py-2 text-xs cursor-pointer hover:bg-surface flex items-center justify-between border-b border-border"
                         onClick={() => handleSelectProduct(prod)}
                       >
                         <div>
@@ -855,7 +867,7 @@ export default function NewQuotation() {
               <div className="overflow-x-auto">
                 <table className="w-full text-xs text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-border bg-slate-50 text-muted font-medium">
+                    <tr className="border-b border-border bg-primary-light text-text font-medium">
                       <th className="py-2.5 px-3 min-w-[220px] text-left">Product</th>
                       <th className="py-2.5 px-3 min-w-[120px] text-left">Unit</th>
                       <th className="py-2.5 px-3 min-w-[100px] text-left">Qty</th>
@@ -867,7 +879,7 @@ export default function NewQuotation() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {calculatedItems.map((item) => (
-                      <tr key={item.rowId} className="hover:bg-slate-50/60">
+                      <tr key={item.rowId} className="hover:bg-surface/60">
                         {/* Product Column */}
                         <td className="py-2 px-3 align-top">
                           <Select
@@ -1016,7 +1028,7 @@ export default function NewQuotation() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Add quotation remarks, delivery terms, payment terms, etc..."
-                className="w-full text-xs rounded-lg border border-border p-3 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary resize-none bg-surface"
+                className="w-full text-xs rounded-lg border border-border p-3 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary resize-none bg-card"
               />
               <p className="text-[11px] text-muted mt-2">
                 Note: This estimate does not deduct inventory stock or create ledger entries until converted to a sale.
@@ -1060,32 +1072,33 @@ export default function NewQuotation() {
                 </span>
               </div>
 
-              {/* Action Buttons */}
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-border">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => navigate('/quotations')}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="md"
-                  disabled={!canSave || saveQuotationMutation.isPending}
-                  loading={saveQuotationMutation.isPending}
-                  className="gap-2 shadow-sm"
-                >
-                  <FileSpreadsheet className="h-4 w-4" />
-                  <span>
-                    {isEditMode ? 'Update Quotation' : 'Save Quotation'}
-                  </span>
-                </Button>
-              </div>
             </CardBody>
           </Card>
+        </div>
+        <div className="sticky bottom-0 z-20 flex items-center justify-between gap-3 rounded-lg border border-border bg-card/95 p-3 shadow-lg backdrop-blur">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              confirmDiscard(() =>
+                navigate(isEditMode ? `/quotations/${id}` : '/quotations')
+              )
+            }
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="md"
+            disabled={!canSave || saveQuotationMutation.isPending}
+            loading={saveQuotationMutation.isPending}
+            className="gap-2 shadow-sm"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>{isEditMode ? 'Update Quotation' : 'Save Quotation'}</span>
+          </Button>
         </div>
       </form>
 

@@ -4,7 +4,24 @@ const Product = require('../models/Product');
 const Customer = require('../models/Customer');
 const Supplier = require('../models/Supplier');
 const LedgerEntry = require('../models/LedgerEntry');
+const Expense = require('../models/Expense');
 const { round } = require('../utils/money');
+const { getDashboardAnalytics: loadDashboardAnalytics } = require('../services/dashboardAnalyticsService');
+
+const summarizeInventoryHealth = (products) => {
+  const summary = { inStock: 0, lowStock: 0, outOfStock: 0 };
+
+  for (const product of products) {
+    const stock = Number(product.currentStock) || 0;
+    const minStock = Number(product.minStock) || 0;
+
+    if (stock <= 0) summary.outOfStock++;
+    else if (stock <= minStock) summary.lowStock++;
+    else summary.inStock++;
+  }
+
+  return summary;
+};
 
 // @desc    Get dashboard metrics & statistics
 // @route   GET /api/dashboard
@@ -22,6 +39,7 @@ const getDashboardStats = async (req, res, next) => {
       customerLedgerAgg,
       supplierLedgerAgg,
       recentSales,
+      expenseAggResult,
     ] = await Promise.all([
       Sale.countDocuments(),
       Sale.aggregate([
@@ -70,6 +88,10 @@ const getDashboardStats = async (req, res, next) => {
         },
       ]),
       Sale.find().sort({ createdAt: -1, date: -1 }).limit(8).lean(),
+      Expense.aggregate([
+        { $match: { status: 'active' } },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]),
     ]);
 
     const salesAgg = salesAggResult[0] || { totalRevenue: 0, totalInvoicePaid: 0, totalInvoiceDue: 0 };
@@ -78,6 +100,7 @@ const getDashboardStats = async (req, res, next) => {
       totalPurchasePaid: 0,
       totalPurchaseDue: 0,
     };
+    const expenseAgg = expenseAggResult[0] || { total: 0 };
 
     // Calculate true customer receivables and advance credits
     const customerLedgerMap = new Map();
@@ -125,6 +148,7 @@ const getDashboardStats = async (req, res, next) => {
 
     let inventoryValuation = 0;
     let lowStockCount = 0;
+    const inventoryHealth = summarizeInventoryHealth(products);
 
     for (const p of products) {
       const stock = p.currentStock || 0;
@@ -141,16 +165,22 @@ const getDashboardStats = async (req, res, next) => {
         totalOrders: salesCount,
         totalRevenue: round(salesAgg.totalRevenue || 0, 2),
         totalCollected: round(totalCustomerPaymentsReceived, 2),
+        collectedSales: round(
+          Math.max(0, totalCustomerPaymentsReceived - totalCustomerAdvance),
+          2
+        ),
         totalDue: round(totalCustomerDue, 2),
         totalCustomerAdvance: round(totalCustomerAdvance, 2),
         totalPurchases: purchasesCount,
         totalPurchaseSpend: round(purchasesAgg.totalPurchaseSpend || 0, 2),
         totalPurchasePaid: round(purchasesAgg.totalPurchasePaid || 0, 2),
         totalPurchaseDue: round(totalSupplierDue, 2),
+        totalExpenses: round(expenseAgg.total || 0, 2),
         totalSupplierDue: round(totalSupplierDue, 2),
         totalSupplierAdvance: round(totalSupplierAdvance, 2),
         totalProducts: products.length,
         lowStockCount,
+        inventoryHealth,
         inventoryValuation: round(inventoryValuation, 2),
         totalCustomers: customers.length,
         totalSuppliers: suppliers.length,
@@ -162,6 +192,20 @@ const getDashboardStats = async (req, res, next) => {
   }
 };
 
+const getDashboardAnalytics = async (req, res, next) => {
+  try {
+    const analytics = await loadDashboardAnalytics(req.query.range || '12m');
+    return res.status(200).json({ success: true, data: analytics });
+  } catch (error) {
+    if (error.statusCode === 400) {
+      return res.status(400).json({ success: false, message: error.message });
+    }
+    return next(error);
+  }
+};
+
 module.exports = {
   getDashboardStats,
+  getDashboardAnalytics,
+  summarizeInventoryHealth,
 };

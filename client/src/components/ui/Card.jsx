@@ -3,7 +3,7 @@ import React from 'react';
 export default function Card({ children, className = '', ...props }) {
   return (
     <div
-      className={`rounded border border-border bg-surface shadow-sm ${className}`}
+      className={`rounded border border-border bg-card shadow-sm ${className}`}
       {...props}
     >
       {children}
@@ -25,7 +25,7 @@ export function CardBody({ children, className = '' }) {
 
 export function CardFooter({ children, className = '' }) {
   return (
-    <div className={`border-t border-border px-6 py-4 bg-slate-50 rounded-b ${className}`}>
+    <div className={`border-t border-border px-6 py-4 bg-card rounded-b ${className}`}>
       {children}
     </div>
   );

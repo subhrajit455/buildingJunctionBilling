@@ -192,8 +192,8 @@ export default function Products() {
 
       {/* Header */}
       <PageHeader
-        title="Products &amp; Materials"
-        description="Manage construction items, base inventory units, and multiple packaging ratios."
+        title="Products"
+        description="Manage products, inventory units, and optional unit conversions."
         actions={
           <Button variant="primary" onClick={handleOpenAdd} className="gap-2">
             <Plus className="h-4 w-4" />
@@ -203,7 +203,7 @@ export default function Products() {
       />
 
       {/* Filters Bar */}
-      <div className="flex flex-col gap-4 rounded border border-border bg-surface p-4 shadow-sm md:flex-row md:items-center md:justify-between">
+      <div className="flex flex-col gap-4 rounded border border-border bg-card p-4 shadow-sm md:flex-row md:items-center md:justify-between">
         {/* Search */}
         <div className="relative flex-1 max-w-md">
           <Input
@@ -260,15 +260,15 @@ export default function Products() {
 
       {/* List States: Loading, Error, Empty, Data */}
       {isLoading ? (
-        <div className="flex flex-col items-center justify-center rounded border border-border bg-surface p-16 shadow-sm">
+        <div className="flex flex-col items-center justify-center rounded border border-border bg-card p-16 shadow-sm">
           <Spinner size="lg" className="text-primary mb-3" />
           <p className="text-sm font-medium text-muted">Loading product catalog...</p>
         </div>
       ) : isError ? (
-        <div className="flex flex-col items-center justify-center rounded border border-red-200 bg-red-50 p-12 text-center shadow-sm">
+        <div className="flex flex-col items-center justify-center rounded border border-danger/30 bg-danger-soft p-12 text-center shadow-sm">
           <AlertTriangle className="h-8 w-8 text-danger mb-2" />
           <h3 className="text-base font-semibold text-danger">Failed to load products</h3>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-muted">
             {error?.response?.data?.message || error?.message || 'An unexpected error occurred'}
           </p>
           <Button variant="secondary" size="sm" onClick={() => refetch()} className="mt-4">
@@ -282,7 +282,7 @@ export default function Products() {
           description={
             searchTerm || selectedCategory !== 'all'
               ? 'Try modifying your search or filter criteria.'
-              : 'Start by adding cement, sand, steel, or other construction inventory items.'
+              : 'Add products to your catalog to manage stock and sales.'
           }
           actionLabel={searchTerm || selectedCategory !== 'all' ? undefined : 'Add First Product'}
           onAction={handleOpenAdd}
@@ -323,7 +323,7 @@ export default function Products() {
                     </TableCell>
 
                     <TableCell>
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-text">
+                      <span className="rounded bg-surface px-2 py-0.5 text-xs text-text">
                         {product.category}
                       </span>
                     </TableCell>
@@ -346,7 +346,7 @@ export default function Products() {
                           {secondaryUnits.map((u) => (
                             <span
                               key={u.name}
-                              className="text-[11px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded font-mono"
+                              className="text-[11px] bg-surface text-text px-1.5 py-0.5 rounded font-mono"
                               title={`1 ${u.name} = ${u.factor} ${product.baseUnit}`}
                             >
                               1 {u.name} = {u.factor} {product.baseUnit}

@@ -2,7 +2,7 @@ import React from 'react';
 
 export function TableWrapper({ children, className = '' }) {
   return (
-    <div className={`overflow-x-auto rounded border border-border bg-surface shadow-sm ${className}`}>
+    <div className={`overflow-x-auto rounded border border-border bg-card shadow-sm ${className}`}>
       <table className="w-full text-left text-sm text-text border-collapse">
         {children}
       </table>
@@ -12,7 +12,7 @@ export function TableWrapper({ children, className = '' }) {
 
 export function TableHead({ children, className = '' }) {
   return (
-    <thead className={`border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase tracking-wider ${className}`}>
+    <thead className={`border-b border-border bg-primary-light text-text text-xs font-semibold uppercase tracking-wider ${className}`}>
       {children}
     </thead>
   );
@@ -26,7 +26,7 @@ export function TableRow({ children, className = '', onClick }) {
   return (
     <tr
       onClick={onClick}
-      className={`transition-colors hover:bg-slate-50/75 ${onClick ? 'cursor-pointer' : ''} ${className}`}
+      className={`transition-colors hover:bg-card ${onClick ? 'cursor-pointer' : ''} ${className}`}
     >
       {children}
     </tr>

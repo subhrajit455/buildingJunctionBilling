@@ -42,12 +42,12 @@ export default function BillAttachmentModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/80 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="relative flex flex-col w-full max-w-4xl h-[90vh] max-h-[850px] rounded-xl bg-surface border border-slate-200 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-sidebar/80 backdrop-blur-xs animate-in fade-in duration-150">
+      <div className="relative flex flex-col w-full max-w-4xl h-[90vh] max-h-[850px] rounded-xl bg-card border border-border shadow-2xl overflow-hidden">
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-slate-50/80 flex-shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-surface/80 flex-shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 pr-4">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white border border-slate-200 text-primary flex-shrink-0 shadow-xs">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-card border border-border text-primary flex-shrink-0 shadow-xs">
               <FileText className="h-4 w-4" />
             </div>
             <div className="min-w-0">
@@ -69,7 +69,7 @@ export default function BillAttachmentModal({
           <div className="flex items-center gap-2 flex-shrink-0">
             {/* Image zoom controls */}
             {!isPdf && (
-              <div className="hidden sm:flex items-center gap-1 border-r border-slate-200 pr-2 mr-1">
+              <div className="hidden sm:flex items-center gap-1 border-r border-border pr-2 mr-1">
                 <Button
                   type="button"
                   variant="ghost"
@@ -135,7 +135,7 @@ export default function BillAttachmentModal({
               variant="ghost"
               size="sm"
               onClick={onClose}
-              className="h-8 w-8 p-0 text-slate-400 hover:text-text rounded-full"
+              className="h-8 w-8 p-0 text-muted hover:text-text rounded-full"
               title="Close viewer"
             >
               <X className="h-4 w-4" />
@@ -144,12 +144,12 @@ export default function BillAttachmentModal({
         </div>
 
         {/* Viewer Body */}
-        <div className="flex-1 bg-slate-900/90 overflow-auto flex items-center justify-center p-4 relative select-none">
+        <div className="flex-1 bg-sidebar/90 overflow-auto flex items-center justify-center p-4 relative select-none">
           {isPdf ? (
             <iframe
               src={attachment.fileUrl}
               title={attachment.fileName || 'PDF Document'}
-              className="w-full h-full rounded border-0 bg-white shadow-md"
+              className="w-full h-full rounded border-0 bg-card shadow-md"
             />
           ) : (
             <div className="flex items-center justify-center min-h-full min-w-full overflow-auto p-4">
@@ -160,14 +160,14 @@ export default function BillAttachmentModal({
                   transform: `scale(${zoomLevel / 100}) rotate(${rotation}deg)`,
                   transition: 'transform 0.15s ease-out',
                 }}
-                className="max-h-[75vh] max-w-full object-contain rounded shadow-lg bg-white"
+                className="max-h-[75vh] max-w-full object-contain rounded shadow-lg bg-card"
               />
             </div>
           )}
         </div>
 
         {/* Footer info bar */}
-        <div className="flex items-center justify-between px-4 py-2 border-t border-slate-200 bg-white text-xs text-muted">
+        <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-card text-xs text-muted">
           <span>Source: VaisBucket Storage</span>
           <div className="flex items-center gap-3">
             <button

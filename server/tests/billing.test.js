@@ -1027,4 +1027,175 @@ describe('Billing & Sales Backend (Replica Set Transactions)', () => {
     expect(reAttached.billAttachment.fileName).toBe('scanned_receipt.jpg');
     expect(reAttached.billAttachment.fileType).toBe('image');
   });
+
+  it('deducts stock and captures average cost only in STOCK mode', async () => {
+    const product = await Product.create({
+      name: 'Stock Mode Test Product',
+      baseUnit: 'bag',
+      gstRate: 0,
+      units: [{ name: 'bag', factor: 1, sellingPrice: 100 }],
+      currentStock: 10,
+      avgCost: 42.5,
+    });
+    const customer = await Customer.create({ name: 'Stock Mode Customer' });
+
+    const stockSale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'STOCK',
+      items: [{ productId: product._id.toString(), unit: 'bag', quantity: 2, rate: 100 }],
+    });
+    expect((await Product.findById(product._id)).currentStock).toBe(8);
+    expect(stockSale.stockMode).toBe('STOCK');
+    expect(stockSale.items[0].costAtSale).toBe(42.5);
+    expect(stockSale.items[0].costKnown).toBe(true);
+
+    const noStockSale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'NO_STOCK',
+      items: [
+        {
+          productId: product._id.toString(),
+          description: 'Special order',
+          unit: 'bag',
+          quantity: 20,
+          rate: 100,
+          costRate: 60,
+        },
+      ],
+    });
+    expect((await Product.findById(product._id)).currentStock).toBe(8);
+    expect(await StockMovement.countDocuments({ refType: 'sale' })).toBe(1);
+    expect(noStockSale.items[0].costAtSale).toBe(60);
+    expect(noStockSale.items[0].costKnown).toBe(true);
+  });
+
+  it('rejects insufficient STOCK-mode quantities without persisting changes', async () => {
+    const product = await Product.create({
+      name: 'Insufficient Stock Test Product',
+      baseUnit: 'pcs',
+      gstRate: 0,
+      units: [{ name: 'pcs', factor: 1, sellingPrice: 10 }],
+      currentStock: 1,
+    });
+    const customer = await Customer.create({ name: 'Insufficient Stock Customer' });
+
+    await expect(
+      createSale({
+        customerId: customer._id.toString(),
+        stockMode: 'STOCK',
+        items: [
+          { productId: product._id.toString(), unit: 'pcs', quantity: 2, rate: 10 },
+        ],
+      })
+    ).rejects.toThrow(/Insufficient stock/);
+
+    expect((await Product.findById(product._id)).currentStock).toBe(1);
+    expect(await Sale.countDocuments()).toBe(0);
+    expect(await StockMovement.countDocuments()).toBe(0);
+    expect(await LedgerEntry.countDocuments()).toBe(0);
+  });
+
+  it('cancels ledger entries in both modes but restores stock only for STOCK invoices', async () => {
+    const product = await Product.create({
+      name: 'Cancel Mode Test Product',
+      baseUnit: 'pcs',
+      gstRate: 0,
+      units: [{ name: 'pcs', factor: 1, sellingPrice: 10 }],
+      currentStock: 10,
+    });
+    const customer = await Customer.create({ name: 'Cancel Mode Customer' });
+    const stockSale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'STOCK',
+      items: [{ productId: product._id.toString(), unit: 'pcs', quantity: 3, rate: 10 }],
+    });
+    const noStockSale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'NO_STOCK',
+      items: [
+        { productId: product._id.toString(), unit: 'pcs', quantity: 3, rate: 10 },
+      ],
+    });
+
+    await deleteSale(noStockSale._id.toString());
+    expect((await Product.findById(product._id)).currentStock).toBe(7);
+    expect(await LedgerEntry.countDocuments({ refId: noStockSale._id })).toBe(0);
+
+    await deleteSale(stockSale._id.toString());
+    expect((await Product.findById(product._id)).currentStock).toBe(10);
+    expect(await LedgerEntry.countDocuments({ refId: stockSale._id })).toBe(0);
+    expect(await StockMovement.countDocuments({ type: 'sale_cancel' })).toBe(1);
+    expect(await calculateCustomerBalance(customer._id.toString())).toBe(0);
+  });
+
+  it('records debit and paid-credit ledger balances for both invoice modes', async () => {
+    const product = await Product.create({
+      name: 'Ledger Mode Test Product',
+      baseUnit: 'pcs',
+      gstRate: 0,
+      units: [{ name: 'pcs', factor: 1, sellingPrice: 100 }],
+      currentStock: 10,
+    });
+    const customer = await Customer.create({ name: 'Ledger Mode Customer' });
+    const stockSale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'STOCK',
+      paidAmount: 25,
+      items: [{ productId: product._id.toString(), unit: 'pcs', quantity: 2, rate: 100 }],
+    });
+    const noStockSale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'NO_STOCK',
+      paidAmount: 50,
+      items: [{ productName: 'Custom service', unit: 'unit', quantity: 3, rate: 50 }],
+    });
+
+    const entries = await LedgerEntry.find({ partyId: customer._id }).sort({ date: 1, createdAt: 1 });
+    expect(entries.map((entry) => [entry.type, entry.amount])).toEqual([
+      ['debit', 200],
+      ['credit', 25],
+      ['debit', 150],
+      ['credit', 50],
+    ]);
+    expect(await calculateCustomerBalance(customer._id.toString())).toBe(275);
+    expect(stockSale.dueAmount).toBe(175);
+    expect(noStockSale.dueAmount).toBe(100);
+    expect(noStockSale.items[0].costAtSale).toBeNull();
+    expect(noStockSale.items[0].costKnown).toBe(false);
+  });
+
+  it('updates stock only when the edited invoice mode is STOCK', async () => {
+    const product = await Product.create({
+      name: 'Updated Mode Test Product',
+      baseUnit: 'pcs',
+      gstRate: 0,
+      units: [{ name: 'pcs', factor: 1, sellingPrice: 10 }],
+      currentStock: 10,
+    });
+    const customer = await Customer.create({ name: 'Updated Mode Customer' });
+    const sale = await createSale({
+      customerId: customer._id.toString(),
+      stockMode: 'STOCK',
+      items: [{ productId: product._id.toString(), unit: 'pcs', quantity: 2, rate: 10 }],
+    });
+    expect((await Product.findById(product._id)).currentStock).toBe(8);
+
+    await updateSale(sale._id.toString(), {
+      customerId: customer._id.toString(),
+      stockMode: 'NO_STOCK',
+      items: [{ description: 'Installation', unit: 'unit', quantity: 1, rate: 20 }],
+      paidAmount: 0,
+    });
+    expect((await Product.findById(product._id)).currentStock).toBe(10);
+    expect(await StockMovement.countDocuments({ refType: 'sale' })).toBe(0);
+
+    await updateSale(sale._id.toString(), {
+      customerId: customer._id.toString(),
+      stockMode: 'STOCK',
+      items: [{ productId: product._id.toString(), unit: 'pcs', quantity: 3, rate: 10 }],
+      paidAmount: 0,
+    });
+    expect((await Product.findById(product._id)).currentStock).toBe(7);
+    expect(await StockMovement.countDocuments({ refType: 'sale' })).toBe(1);
+  });
 });

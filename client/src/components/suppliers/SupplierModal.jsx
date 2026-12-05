@@ -63,14 +63,14 @@ export default function SupplierModal({ isOpen, onClose, onSupplierCreated }) {
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
-          <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-danger font-medium">
+          <div className="rounded border border-danger/30 bg-danger-soft p-2.5 text-xs text-danger font-medium">
             {error}
           </div>
         )}
 
         <Input
           label="Supplier Name"
-          placeholder="e.g. UltraTech Cement Agency"
+          placeholder="e.g. Northstar Supply Co."
           value={name}
           onChange={(e) => setName(e.target.value)}
           required

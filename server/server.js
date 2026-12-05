@@ -11,9 +11,6 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
 
 const app = express();
 
-// Connect to Database
-connectDB();
-
 // Security HTTP headers
 app.use(helmet());
 
@@ -74,7 +71,7 @@ app.use('/api', routes);
 // Fallback route for root API check
 app.get('/', (req, res) => {
   res.json({
-    name: 'Construction Inventory & Billing API',
+    name: 'Building Junction API',
     status: 'online',
     healthCheck: '/api/health',
   });
@@ -86,10 +83,24 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`[Server] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
-  console.log(`[Server] Health check: http://localhost:${PORT}/api/health`);
-});
+const startServer = async () => {
+  await connectDB();
+  const { ensureDefaultExpenseCategories } = require('./services/expenseCategoryService');
+  const { startRecurringExpenseScheduler } = require('./services/recurringExpenseScheduler');
+  await ensureDefaultExpenseCategories();
+  startRecurringExpenseScheduler();
+  return app.listen(PORT, () => {
+    console.log(`[Server] Running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
+    console.log(`[Server] Health check: http://localhost:${PORT}/api/health`);
+  });
+};
+
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error(`[Server startup error] ${error.message}`);
+    process.exitCode = 1;
+  });
+}
 
 module.exports = app;
 

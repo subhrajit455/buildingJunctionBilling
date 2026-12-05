@@ -15,22 +15,11 @@ import ResponsiveList from '../components/ui/ResponsiveList';
 import Pagination from '../components/ui/Pagination';
 import Card, { CardBody } from '../components/ui/Card';
 import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
-import logoUrl from '../assets/logo.png';
-
-const loadLogoBase64 = async (url) => {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
-};
+import {
+  getBrandColors,
+  getPdfLogoSize,
+  loadBrandLogoDataUrl,
+} from '../utils/pdfBranding';
 
 export default function Purchases() {
   const navigate = useNavigate();
@@ -52,9 +41,9 @@ export default function Purchases() {
   });
 
   const settings = settingsResponse || {
-    businessName: 'Sibham Enterprises',
-    gstin: '19DSCPK9203C1ZX',
-    address: 'Government Contractor & General Supplier',
+    businessName: 'Building Junction',
+    gstin: '',
+    address: '',
     phone: '',
     state: 'West Bengal',
   };
@@ -142,11 +131,17 @@ export default function Purchases() {
         format: 'a4',
       });
 
-      const primaryColor = [194, 65, 12]; // #C2410C
-      const darkColor = [15, 23, 42];     // #0F172A
-      const mutedColor = [100, 116, 139]; // #64748B
-      const dangerColor = [185, 28, 28];  // #B91C1C
-      const successColor = [21, 128, 61]; // #15803D
+      const {
+        primary: primaryColor,
+        primaryLight: primaryLightColor,
+        text: darkColor,
+        muted: mutedColor,
+        danger: dangerColor,
+        success: successColor,
+        warning: warningColor,
+        border: borderColor,
+        surface: surfaceColor,
+      } = getBrandColors();
 
       const formatRs = (val) =>
         `Rs. ${new Intl.NumberFormat('en-IN', {
@@ -155,16 +150,10 @@ export default function Purchases() {
         }).format(Number(val) || 0)}`;
 
       // 1. Business Header & Brand Logo
-      let logoData = null;
-      try {
-        logoData = await loadLogoBase64(logoUrl);
-      } catch {
-        // Fallback without logo
-      }
+      const logoData = await loadBrandLogoDataUrl();
 
       const hasLogo = !!logoData;
-      const logoW = 15.5;
-      const logoH = 13;
+      const { width: logoW, height: logoH } = getPdfLogoSize(doc, logoData);
       const logoX = 14;
       const logoY = 13.5;
       const textX = hasLogo ? logoX + logoW + 3.5 : 14;
@@ -172,15 +161,15 @@ export default function Purchases() {
       if (hasLogo) {
         try {
           doc.addImage(logoData, 'PNG', logoX, logoY, logoW, logoH);
-        } catch {
-          // ignore if addImage fails
+        } catch (error) {
+          throw new Error(`Could not add the Building Junction logo to the PDF: ${error.message}`);
         }
       }
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(14);
       doc.setTextColor(...darkColor);
-      doc.text(settings.businessName || 'Sibham Enterprises', textX, 17.5);
+      doc.text(settings.businessName || 'Building Junction', textX, 17.5);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
@@ -222,7 +211,7 @@ export default function Purchases() {
       doc.text(filterText, 196, 27.5, { align: 'right' });
 
       // Divider line
-      doc.setDrawColor(226, 232, 240);
+      doc.setDrawColor(...borderColor);
       doc.setLineWidth(0.5);
       const dividerY = Math.max(y + 2, hasLogo ? logoY + logoH + 4 : 28, 31);
       doc.line(14, dividerY, 196, dividerY);
@@ -243,7 +232,7 @@ export default function Purchases() {
       });
 
       const summaryY = dividerY + 4;
-      doc.setFillColor(248, 250, 252);
+      doc.setFillColor(...surfaceColor);
       doc.roundedRect(14, summaryY, 182, 16, 2, 2, 'F');
 
       // Col 1: Total Count
@@ -315,8 +304,8 @@ export default function Purchases() {
         body: tableRows,
         theme: 'striped',
         headStyles: {
-          fillColor: darkColor,
-          textColor: [255, 255, 255],
+          fillColor: primaryLightColor,
+          textColor: darkColor,
           fontStyle: 'bold',
           fontSize: 8,
           halign: 'left',
@@ -347,7 +336,7 @@ export default function Purchases() {
             }
             if (data.column.index === 7) {
               if (meta?.status === 'cancelled') data.cell.styles.textColor = dangerColor;
-              else if (meta?.status === 'archived') data.cell.styles.textColor = [180, 83, 9];
+              else if (meta?.status === 'archived') data.cell.styles.textColor = warningColor;
               else data.cell.styles.textColor = successColor;
             }
           }
@@ -484,7 +473,7 @@ export default function Purchases() {
             Supplier: <span className="font-semibold">{purchase.supplier?.name || '—'}</span>
           </div>
 
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 tabular-nums">
+          <div className="flex items-center justify-between text-xs pt-2 border-t border-border tabular-nums">
             <div>
               <span className="text-muted block text-[11px]">Total</span>
               <span className="font-semibold text-text">{formatCurrency(purchase.grandTotal)}</span>
@@ -514,7 +503,7 @@ export default function Purchases() {
       {/* Header */}
       <PageHeader
         title="Purchases"
-        description="View past vendor bills, inward stock entries, and supplier liabilities."
+        description="View purchase records, stock received, and supplier balances."
         actions={
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
             <Button
@@ -599,10 +588,10 @@ export default function Purchases() {
 
       {/* Content States */}
       {isError ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-red-200 bg-red-50 p-8 sm:p-12 text-center shadow-xs">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-danger/30 bg-danger-soft p-8 sm:p-12 text-center shadow-xs">
           <AlertTriangle className="h-8 w-8 text-danger mb-2" />
           <h3 className="text-base font-semibold text-danger">Failed to load purchases</h3>
-          <p className="mt-1 text-xs sm:text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-muted">
             {error?.response?.data?.message || error?.message || 'An error occurred'}
           </p>
           <Button variant="secondary" size="sm" onClick={() => refetch()} className="mt-4 min-h-[44px]">

@@ -21,6 +21,7 @@ import { formatCurrency, formatNumber, formatInputDate } from '../utils/format';
 import Card, { CardBody, CardHeader } from '../components/ui/Card';
 import Input from '../components/ui/Input';
 import Select from '../components/ui/Select';
+import SearchableSelect from '../components/ui/SearchableSelect';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
@@ -29,20 +30,31 @@ import ProductModal from '../components/products/ProductModal';
 import ManageUnitsModal from '../components/products/ManageUnitsModal';
 import BillAttachmentUploader from '../components/bills/BillAttachmentUploader';
 import BillAttachmentModal from '../components/bills/BillAttachmentModal';
+import useUnsavedChanges from '../hooks/useUnsavedChanges';
+import {
+  calculateGstTotals,
+  calculatePaymentBalances,
+  round,
+  roundBaseQty,
+  sumRounded,
+} from '../lib/money';
 
-export const COMMON_CONSTRUCTION_UNITS = [
-  'pcs',
-  'bag',
-  'ton',
-  'cft',
-  'kg',
-  'meter',
-  'bundle',
-  'brass',
-  'trip',
-  'box',
-  'sqft',
+export const COMMON_UNITS = [
+  'piece',
   'unit',
+  'nos',
+  'kg',
+  'gram',
+  'ton',
+  'meter',
+  'centimeter',
+  'feet',
+  'litre',
+  'millilitre',
+  'box',
+  'packet',
+  'set',
+  'carton',
 ];
 
 export default function NewInvoice() {
@@ -51,6 +63,7 @@ export default function NewInvoice() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const { markDirty, confirmDiscard } = useUnsavedChanges();
 
   // Query existing sale for edit mode
   const { data: existingSaleResponse, isLoading: isSaleLoading } = useQuery({
@@ -71,6 +84,9 @@ export default function NewInvoice() {
     if (isQuotationConversion) return 'live';
     return modeParam === 'past' ? 'past' : 'live';
   });
+  const [stockMode, setStockMode] = useState(() =>
+    modeParam === 'past' ? 'NO_STOCK' : 'STOCK'
+  );
   const isHistorical = invoiceMode === 'past';
   const [customInvoiceNo, setCustomInvoiceNo] = useState('');
   const [quotationId, setQuotationId] = useState(() => sourceQuotation?._id || '');
@@ -182,13 +198,16 @@ export default function NewInvoice() {
             productDoc: prod || null,
             productId: it.product?._id || it.product,
             productName: it.productName,
+            description: it.description || it.productName || '',
             hsn: it.hsn || '',
             baseUnit: prod?.baseUnit || it.unit,
             unit: it.unit,
             factor: it.factor || 1,
             quantity: it.quantity,
+            discount: it.discount ?? 0,
             rate: it.rate,
             gstRate: it.gstRate,
+            costRate: it.costAtSale ?? '',
           };
         });
         setItems(loadedItems);
@@ -215,6 +234,7 @@ export default function NewInvoice() {
       setPaidAmount(existingSaleResponse.paidAmount ?? 0);
       setPaymentMode(existingSaleResponse.paymentMode || 'Cash');
       setInvoiceMode(existingSaleResponse.isHistorical ? 'past' : 'live');
+      setStockMode(existingSaleResponse.stockMode || 'STOCK');
       if (existingSaleResponse.invoiceNo) {
         setCustomInvoiceNo(existingSaleResponse.invoiceNo);
       }
@@ -232,13 +252,16 @@ export default function NewInvoice() {
             productDoc: prod || null,
             productId: it.product?._id || it.product || it.productId || '',
             productName: it.productName || prod?.name || '',
+            description: it.description || it.productName || prod?.name || '',
             hsn: it.hsn || prod?.hsn || '',
-            baseUnit: prod?.baseUnit || it.unit || 'pcs',
-            unit: it.unit || 'pcs',
+            baseUnit: prod?.baseUnit || it.unit || 'piece',
+            unit: it.unit || 'piece',
             factor: it.factor || 1,
-            quantity: it.quantity,
+            quantity: it.qty ?? it.quantity,
+            discount: it.discount ?? 0,
             rate: it.rate,
             gstRate: it.gstRate ?? prod?.gstRate ?? 18,
+            costRate: it.costAtSale ?? '',
           };
         });
         setItems(loadedItems);
@@ -312,9 +335,10 @@ export default function NewInvoice() {
     return new Set(items.map((it) => it.productId).filter(Boolean));
   }, [items]);
 
-  // Check if any existing row does not have a product selected or typed
-  const hasIncompleteRow = items.some((it) =>
-    isHistorical ? !(it.productName && it.productName.trim()) : !it.productId
+  const hasIncompleteRow = items.some((item) =>
+    stockMode === 'STOCK' && !isHistorical
+      ? !item.productId
+      : !(item.description || item.productName || item.productDoc?.name || '').trim()
   );
 
   // Auto-initialize 1 empty row for typing if in past bill mode and no items
@@ -326,13 +350,16 @@ export default function NewInvoice() {
           productDoc: null,
           productId: '',
           productName: '',
+          description: '',
           hsn: '',
-          baseUnit: 'pcs',
-          unit: 'pcs',
+          baseUnit: 'piece',
+          unit: 'piece',
           factor: 1,
           quantity: 1,
+          discount: 0,
           rate: 0,
           gstRate: 0,
+          costRate: '',
         },
       ]);
     }
@@ -342,14 +369,14 @@ export default function NewInvoice() {
   const handleAddEmptyRow = () => {
     if (hasIncompleteRow) {
       setServerError(
-        isHistorical
-          ? 'Please enter the item name for the current row before adding another item.'
-          : 'Please select a product for the current row before adding another item.'
+        stockMode === 'STOCK' && !isHistorical
+          ? 'Please select a product for the current row before adding another item.'
+          : 'Please enter an item description for the current row before adding another item.'
       );
       return;
     }
 
-    if (!isHistorical) {
+    if (stockMode === 'STOCK' && !isHistorical) {
       const unselectedProducts = allProducts.filter(
         (p) => !selectedProductIds.has(p._id)
       );
@@ -366,13 +393,16 @@ export default function NewInvoice() {
       productDoc: null,
       productId: '',
       productName: '',
+      description: '',
       hsn: '',
-      baseUnit: 'pcs',
-      unit: 'pcs',
+      baseUnit: 'piece',
+      unit: 'piece',
       factor: 1,
       quantity: 1,
+      discount: 0,
       rate: 0,
       gstRate: 0,
+      costRate: '',
     };
     setItems((prev) => [...prev, newItem]);
   };
@@ -408,13 +438,16 @@ export default function NewInvoice() {
       productDoc: prod,
       productId: prod._id,
       productName: prod.name,
+      description: prod.name,
       hsn: prod.hsn || '',
       baseUnit: prod.baseUnit,
       unit: defaultUnit ? defaultUnit.name : prod.baseUnit,
       factor: initialFactor,
       quantity: 1,
+      discount: 0,
       rate: initialRate,
       gstRate: prod.gstRate ?? 18,
+      costRate: '',
     };
 
     setItems((prev) => [...prev, newItem]);
@@ -433,7 +466,7 @@ export default function NewInvoice() {
     }
 
     // Check if product is already selected in another row (strictly prevent duplicates)
-    const isDuplicate = items.some(
+    const isDuplicate = stockMode === 'STOCK' && items.some(
       (it) => it.rowId !== rowId && it.productId === selectedProductId
     );
     if (selectedProductId && isDuplicate) {
@@ -451,13 +484,14 @@ export default function NewInvoice() {
             return {
               ...item,
               productId: '',
-              productName: '',
+              productName: stockMode === 'STOCK' ? '' : item.productName,
+              description: stockMode === 'STOCK' ? '' : item.description,
               productDoc: null,
-              hsn: '',
-              baseUnit: '',
-              unit: '',
+              hsn: stockMode === 'STOCK' ? '' : item.hsn,
+              baseUnit: stockMode === 'STOCK' ? '' : item.baseUnit || 'piece',
+              unit: stockMode === 'STOCK' ? '' : item.unit || 'piece',
               factor: 1,
-              rate: 0,
+              rate: stockMode === 'STOCK' ? 0 : item.rate,
             };
           }
 
@@ -474,6 +508,7 @@ export default function NewInvoice() {
             productDoc: prod,
             productId: prod._id,
             productName: prod.name,
+            description: item.description || prod.name,
             hsn: prod.hsn || '',
             baseUnit: prod.baseUnit,
             unit: defaultUnit ? defaultUnit.name : prod.baseUnit,
@@ -578,80 +613,119 @@ export default function NewInvoice() {
     setItems((prev) => prev.filter((item) => item.rowId !== rowId));
   };
 
+  const handleStockModeChange = (nextMode) => {
+    if (nextMode === stockMode) return;
+    if (
+      items.length > 0 &&
+      !window.confirm('Switching invoice mode will clear all current line items. Continue?')
+    ) {
+      return;
+    }
+
+    setItems([]);
+    setStockMode(nextMode);
+    setServerError('');
+  };
+
+  const handleInvoiceModeChange = (nextMode) => {
+    if (nextMode === 'past' && stockMode === 'STOCK') {
+      if (
+        items.length > 0 &&
+        !window.confirm('Recording a past bill will clear current line items. Continue?')
+      ) {
+        return;
+      }
+      setItems([]);
+      setStockMode('NO_STOCK');
+    }
+    setInvoiceMode(nextMode);
+  };
+
   // Aggregated required base quantity per product (to flag stock warnings across rows)
   const productStockAggregation = useMemo(() => {
     const agg = {};
+    if (stockMode !== 'STOCK' || isHistorical) return agg;
     for (const item of items) {
       if (!item.productId) continue;
       const qty = Number(item.quantity) || 0;
       const factor = Number(item.factor) || 1;
-      const baseQty = qty * factor;
-      agg[item.productId] = (agg[item.productId] || 0) + baseQty;
+      const baseQty = roundBaseQty(qty * factor);
+      agg[item.productId] = roundBaseQty((agg[item.productId] || 0) + baseQty);
     }
     return agg;
-  }, [items]);
+  }, [items, stockMode, isHistorical]);
 
-  // Calculations per line item
+  // Calculate every line through the shared client money module.
   const calculatedItems = useMemo(() => {
-    return items.map((item) => {
-      const qty = Number(item.quantity) || 0;
-      const rate = Number(item.rate) || 0;
-      const gstPercent = Number(item.gstRate) || 0;
-      const taxable = Math.round(qty * rate * 100) / 100;
-      const gst = Math.round(((taxable * gstPercent) / 100) * 100) / 100;
-      const total = Math.round((taxable + gst) * 100) / 100;
-      const baseQtyNeeded = qty * (Number(item.factor) || 1);
+    const calculation = calculateGstTotals({
+      items: items.map((item) => ({
+        ...item,
+        quantity: Number(item.quantity) || 0,
+        rate: Number(item.rate) || 0,
+        discount: Number(item.discount) || 0,
+        gstRate: Number(item.gstRate) || 0,
+      })),
+      customerState: selectedCustomer?.state,
+      businessState,
+    });
+
+    return calculation.items.map((item) => {
+      const baseQtyNeeded = roundBaseQty(
+        (Number(item.quantity) || 0) * (Number(item.factor) || 1)
+      );
       const totalProductNeeded = item.productId ? (productStockAggregation[item.productId] || 0) : 0;
       const available = item.productDoc?.currentStock || 0;
-      const exceedsStock = !isHistorical && item.productId && totalProductNeeded > available;
+      const exceedsStock =
+        stockMode === 'STOCK' &&
+        !isHistorical &&
+        item.productId &&
+        totalProductNeeded > available;
 
       return {
         ...item,
-        taxable,
-        gst,
-        total,
+        description: item.description || item.productName || item.productDoc?.name || '',
+        taxable: item.taxableAmount,
+        gst: item.gstAmount,
+        total: item.lineTotal,
         baseQtyNeeded,
         available,
         exceedsStock,
       };
     });
-  }, [items, productStockAggregation, isHistorical]);
+  }, [items, productStockAggregation, isHistorical, stockMode, selectedCustomer, businessState]);
 
-  // Filter to items that have a product selected or typed name, and quantity > 0
+  // Keep incomplete rows out of totals, but retain them for inline validation.
   const validItems = useMemo(() => {
     return calculatedItems.filter(
-      (it) =>
-        (it.productId || (it.productName && it.productName.trim())) &&
-        Number(it.quantity) > 0
+      (item) =>
+        (item.productId || item.description.trim()) &&
+        Number(item.quantity) > 0
     );
   }, [calculatedItems]);
 
-  // Totals
-  const subtotal = validItems.reduce((acc, curr) => acc + curr.taxable, 0);
-  const totalGst = validItems.reduce((acc, curr) => acc + curr.gst, 0);
-  const grandTotal = Math.round((subtotal + totalGst) * 100) / 100;
-
-  const cgst = isInterState ? 0 : Math.round((totalGst / 2) * 100) / 100;
-  const sgst = isInterState ? 0 : Math.round((totalGst - cgst) * 100) / 100;
-  const igst = isInterState ? totalGst : 0;
-
-  const parsedPaidAmount = Math.max(0, Number(paidAmount) || 0);
-
-  const customerAdvance = Math.max(0, -(Number(selectedCustomer?.currentBalance) || 0));
-  const advanceToApply = Math.min(
-    customerAdvance,
-    Math.max(0, grandTotal - parsedPaidAmount)
-  );
-  const effectiveBalanceDue = Math.max(
-    0,
-    Math.round((grandTotal - parsedPaidAmount - advanceToApply) * 100) / 100
-  );
+  const subtotal = sumRounded(validItems.map((item) => item.taxableAmount));
+  const cgst = sumRounded(validItems.map((item) => item.cgst));
+  const sgst = sumRounded(validItems.map((item) => item.sgst));
+  const igst = sumRounded(validItems.map((item) => item.igst));
+  const totalGst = sumRounded([cgst, sgst, igst]);
+  const grandTotal = sumRounded(validItems.map((item) => item.lineTotal));
+  const paymentBalances = calculatePaymentBalances({
+    grandTotal,
+    paidAmount,
+    customerBalance: selectedCustomer?.currentBalance,
+  });
+  const parsedPaidAmount = paymentBalances.paidAmount;
+  const advanceToApply = paymentBalances.advanceToApply;
+  const effectiveBalanceDue = paymentBalances.balanceDue;
 
   // Validation to save: a customer and at least one item with valid product & quantity > 0
   const hasValidCustomer = Boolean(customerId);
   const hasItems = validItems.length > 0;
-  const hasAnyStockError = !isHistorical && validItems.some((it) => it.exceedsStock);
-  const canSave = hasValidCustomer && hasItems && !hasAnyStockError;
+  const hasAnyStockError =
+    stockMode === 'STOCK' && !isHistorical && validItems.some((item) => item.exceedsStock);
+  const hasInvalidDiscount = validItems.some((item) => !item.discountValid);
+  const canSave =
+    hasValidCustomer && hasItems && !hasAnyStockError && !hasInvalidDiscount;
 
   // Mutation to create sale
   const createSaleMutation = useMutation({
@@ -724,8 +798,12 @@ export default function NewInvoice() {
       setServerError('Please add at least one line item with a selected product/name and quantity > 0');
       return;
     }
-    if (!isHistorical && hasAnyStockError) {
+    if (stockMode === 'STOCK' && !isHistorical && hasAnyStockError) {
       setServerError('One or more line items exceed currently available inventory stock');
+      return;
+    }
+    if (hasInvalidDiscount) {
+      setServerError('A line discount cannot exceed that line amount');
       return;
     }
     if (parsedPaidAmount > grandTotal) {
@@ -737,14 +815,23 @@ export default function NewInvoice() {
       customerId,
       customerName: customerSearch.trim() || selectedCustomer?.name || undefined,
       date,
+      stockMode,
       items: validItems.map((it) => ({
         productId: it.productId || undefined,
-        productName: it.productName || it.productDoc?.name || '',
+        productName: it.productName || it.description || it.productDoc?.name || '',
+        description: it.description || it.productName || it.productDoc?.name || '',
         hsn: it.hsn || '',
-        unit: it.unit || 'pcs',
+        unit: it.unit || 'piece',
         quantity: Number(it.quantity),
-        rate: Number(it.rate),
+        qty: Number(it.quantity),
+        rate: round(it.rate),
+        discount: round(it.discount),
         gstRate: Number(it.gstRate || 0),
+        gstPercent: Number(it.gstRate || 0),
+        costRate:
+          stockMode === 'NO_STOCK' && it.costRate !== '' && it.costRate != null
+            ? round(it.costRate)
+            : null,
       })),
       paidAmount: parsedPaidAmount,
       paymentMode: parsedPaidAmount > 0 ? paymentMode : 'Cash',
@@ -771,14 +858,18 @@ export default function NewInvoice() {
   }
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Header */}
+    <div
+      className="mx-auto w-full max-w-[1240px] space-y-6 pb-12"
+      onClickCapture={markDirty}
+    >
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => navigate(isEditMode ? `/billing/${id}` : '/billing')}
+            onClick={() =>
+              confirmDiscard(() => navigate(isEditMode ? `/billing/${id}` : '/billing'))
+            }
             className="text-muted hover:text-text p-1.5"
           >
             <ArrowLeft className="h-5 w-5" />
@@ -795,23 +886,47 @@ export default function NewInvoice() {
               {isEditMode
                 ? 'Modify line items, quantities, pricing, or payment details.'
                 : isHistorical
-                ? 'Record past customer transactions from physical registers without deducting warehouse inventory.'
+                ? 'Record past customer transactions without deducting inventory.'
                 : 'Select customer, add products, verify tax split, and save.'}
             </p>
           </div>
         </div>
       </div>
 
+      {!isHistorical && (
+        <div className="grid max-w-xl grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-label="Invoice stock mode">
+          {[
+            { value: 'STOCK', title: 'Sale from stock', helper: 'Reduces inventory' },
+            { value: 'NO_STOCK', title: 'Sale without stock', helper: 'Does not change inventory' },
+          ].map((mode) => (
+            <button
+              key={mode.value}
+              type="button"
+              aria-pressed={stockMode === mode.value}
+              onClick={() => handleStockModeChange(mode.value)}
+              className={`min-h-[56px] rounded-lg border px-4 py-2 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${
+                stockMode === mode.value
+                  ? 'border-primary bg-primary-light/30 text-text shadow-xs'
+                  : 'border-border bg-card text-text hover:bg-primary-light/20'
+              }`}
+            >
+              <span className="block text-sm font-semibold">{mode.title}</span>
+              <span className="block text-xs text-muted">{mode.helper}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Mode Switcher Tabs (Hidden when converting from quotation or editing) */}
       {!isQuotationConversion && !isEditMode && (
-        <div className="flex rounded-lg border border-border bg-white p-1 gap-1 shadow-xs max-w-xl">
+        <div className="flex rounded-lg border border-border bg-card p-1 gap-1 shadow-xs max-w-xl">
           <button
             type="button"
-            onClick={() => setInvoiceMode('live')}
+            onClick={() => handleInvoiceModeChange('live')}
             className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold rounded-md transition-all ${
               invoiceMode === 'live'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-muted hover:text-text hover:bg-slate-50'
+                ? 'bg-primary text-on-primary shadow-xs'
+                : 'text-muted hover:text-text hover:bg-surface'
             }`}
           >
             <Receipt className="h-4 w-4" />
@@ -819,11 +934,11 @@ export default function NewInvoice() {
           </button>
           <button
             type="button"
-            onClick={() => setInvoiceMode('past')}
+            onClick={() => handleInvoiceModeChange('past')}
             className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 text-xs sm:text-sm font-semibold rounded-md transition-all ${
               invoiceMode === 'past'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-muted hover:text-text hover:bg-slate-50'
+                ? 'bg-primary text-on-primary shadow-xs'
+                : 'text-muted hover:text-text hover:bg-surface'
             }`}
           >
             <History className="h-4 w-4" />
@@ -834,19 +949,19 @@ export default function NewInvoice() {
 
       {/* Past Bill Mode Info Banner */}
       {isHistorical && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50/80 p-3.5 text-xs text-amber-900 flex items-start gap-3 shadow-xs">
-          <History className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
+        <div className="rounded-lg border border-warning/30 bg-warning-soft/80 p-3.5 text-xs text-warning-foreground flex items-start gap-3 shadow-xs">
+          <History className="h-5 w-5 text-warning flex-shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-bold text-sm text-amber-950">Past Record Mode (No Inventory Deduction)</p>
+            <p className="font-bold text-sm text-warning-foreground">Past Record Mode (No Inventory Deduction)</p>
             <p>
-              This invoice records historical transactions for old customer accounts. Products, quantities, rates, and GST are posted directly into the customer's ledger statement for the specified date, but <strong>warehouse inventory stock will NOT be checked or deducted</strong>.
+              This invoice records historical transactions for the specified date. Products, quantities, rates, and GST are posted to the customer's ledger statement, but <strong>inventory will NOT be checked or deducted</strong>.
             </p>
           </div>
         </div>
       )}
 
       {sourceQuotation && (
-        <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
+        <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary-light/70 p-3.5 text-xs text-text">
           <div className="flex items-center gap-2">
             <span className="font-bold">Converting from Quotation:</span>
             <span className="font-semibold text-primary">{sourceQuotation.quotationNo}</span>
@@ -859,13 +974,17 @@ export default function NewInvoice() {
       )}
 
       {serverError && (
-        <div className="flex items-start gap-2.5 rounded border border-red-200 bg-red-50 p-4 text-sm text-danger">
+        <div className="flex items-start gap-2.5 rounded border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
           <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
           <div className="flex-1 font-medium">{serverError}</div>
         </div>
       )}
 
-      <form onSubmit={handleSaveInvoice} className="space-y-6">
+      <form
+        onSubmit={handleSaveInvoice}
+        onChangeCapture={markDirty}
+        className="space-y-6"
+      >
         {/* Customer & Invoice Meta Details */}
         <Card>
           <CardHeader>
@@ -877,7 +996,7 @@ export default function NewInvoice() {
               <div className="sm:col-span-2">
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-sm font-medium text-text">
-                    Customer / Owner <span className="text-danger">*</span>
+                    Customer / Business <span className="text-danger">*</span>
                   </label>
                   {!isEditMode && (
                     <button
@@ -896,17 +1015,17 @@ export default function NewInvoice() {
 
                 <div ref={customerDropdownRef} className="relative">
                   {isEditMode ? (
-                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-slate-100/75">
+                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface/75">
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
                           <p className="font-bold text-text text-sm">
                             {customerSearch || selectedCustomer?.name || existingSaleResponse?.customerSnapshot?.name || existingSaleResponse?.customer?.name || 'Customer'}
                           </p>
-                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                          <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-surface text-text">
                             Read Only
                           </span>
                           {(selectedCustomer?.gstin || existingSaleResponse?.customerSnapshot?.gstin) && (
-                            <span className="text-[11px] font-mono bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded">
+                            <span className="text-[11px] font-mono bg-surface/80 text-text px-1.5 py-0.5 rounded">
                               GSTIN: {selectedCustomer?.gstin || existingSaleResponse?.customerSnapshot?.gstin}
                             </span>
                           )}
@@ -922,7 +1041,7 @@ export default function NewInvoice() {
                       </div>
                     </div>
                   ) : selectedCustomer ? (
-                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-slate-50/80">
+                    <div className="flex items-center justify-between p-3 rounded-lg border border-border bg-surface/80">
                       <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                           <div className="flex-1">
@@ -930,15 +1049,15 @@ export default function NewInvoice() {
                               type="text"
                               value={customerSearch || selectedCustomer.name}
                               onChange={(e) => setCustomerSearch(e.target.value)}
-                              placeholder="Customer / Owner Name"
-                              className="w-full font-bold text-text text-sm rounded border border-slate-300 bg-white px-2.5 py-1.5 focus:border-primary focus:outline-none"
-                              title="Customer / Owner Name (editable)"
+                              placeholder="Customer / Business Name"
+                              className="w-full font-bold text-text text-sm rounded border border-border bg-card px-2.5 py-1.5 focus:border-primary focus:outline-none"
+                              title="Customer / Business Name (editable)"
                               required
                             />
                           </div>
                           <div className="flex items-center gap-1.5">
                             {selectedCustomer.gstin && (
-                              <span className="text-[11px] font-mono bg-slate-200/80 text-slate-700 px-1.5 py-0.5 rounded">
+                              <span className="text-[11px] font-mono bg-surface/80 text-text px-1.5 py-0.5 rounded">
                                 {selectedCustomer.gstin}
                               </span>
                             )}
@@ -1022,7 +1141,7 @@ export default function NewInvoice() {
 
                       {/* Dropdown list of matching customers */}
                       {isCustomerSearchOpen && (
-                        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+                        <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-60 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-lg">
                           {customersLoading ? (
                             <div className="p-3 text-center text-xs text-muted">
                               Loading customers...
@@ -1077,7 +1196,7 @@ export default function NewInvoice() {
                                     setIsCustomerSearchOpen(false);
                                     setCustomerSearch('');
                                   }}
-                                  className="w-full text-left rounded px-3 py-2 text-xs hover:bg-slate-100 transition-colors flex items-center justify-between group"
+                                  className="w-full text-left rounded px-3 py-2 text-xs hover:bg-surface transition-colors flex items-center justify-between group"
                                 >
                                   <div>
                                     <p className="font-semibold text-text group-hover:text-primary transition-colors">
@@ -1128,7 +1247,7 @@ export default function NewInvoice() {
                   onChange={(e) => setDate(e.target.value)}
                   disabled={isEditMode}
                   readOnly={isEditMode}
-                  className={isEditMode ? 'bg-slate-100 cursor-not-allowed text-muted font-medium' : ''}
+                  className={isEditMode ? 'bg-surface cursor-not-allowed text-muted font-medium' : ''}
                   required
                 />
                 {isEditMode && (
@@ -1157,7 +1276,7 @@ export default function NewInvoice() {
         {/* Original Bill Document / Image Attachment (Optional for Past Bills) */}
         {isHistorical && (
           <Card>
-            <CardHeader className="py-3 px-4 bg-slate-50 border-b border-border">
+            <CardHeader className="py-3 px-4 bg-surface border-b border-border">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <FileText className="h-4 w-4 text-primary" />
@@ -1188,18 +1307,20 @@ export default function NewInvoice() {
           <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-text">
-                {isHistorical ? 'Historical Line Items (Self-input products)' : 'Line Items'}
+                {stockMode === 'NO_STOCK' || isHistorical
+                  ? 'Line Items (No Inventory Change)'
+                  : 'Line Items'}
               </h2>
               <p className="text-xs text-muted">
-                {isHistorical
-                  ? 'Type item name, unit, quantity, rate, and GST %. These will NOT be added to your inventory.'
+                {stockMode === 'NO_STOCK' || isHistorical
+                  ? 'Choose an optional catalog product or enter an item description. Inventory will not change.'
                   : 'Add products to the invoice via search or the Add Item button.'}
               </p>
             </div>
 
             {/* Combined Search + Add Icon Action Bar */}
             <div className="flex items-center gap-2 w-full sm:w-auto">
-              {isHistorical ? (
+              {stockMode === 'NO_STOCK' || isHistorical ? (
                 <Button
                   type="button"
                   variant="primary"
@@ -1257,7 +1378,7 @@ export default function NewInvoice() {
 
                 {/* Autocomplete Results Dropdown */}
                 {isSearchOpen && (
-                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-lg">
                     {searchLoading ? (
                       <div className="p-3 text-center text-xs text-muted">Searching products...</div>
                     ) : searchResults.length === 0 ? (
@@ -1292,22 +1413,22 @@ export default function NewInvoice() {
                               key={prod._id}
                               type="button"
                               onClick={() => handleSelectProduct(prod)}
-                              className="w-full text-left rounded px-3 py-2 text-xs hover:bg-slate-100 transition-colors flex items-center justify-between group"
+                              className="w-full text-left rounded px-3 py-2 text-xs hover:bg-surface transition-colors flex items-center justify-between group"
                             >
                               <div>
                                 <p className="font-semibold text-text group-hover:text-primary transition-colors flex items-center gap-1.5 flex-wrap">
                                   <span>{prod.name}</span>
                                   {isSupplier ? (
-                                    <span className="text-[10px] font-normal text-slate-700 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">
+                                    <span className="text-[10px] font-normal text-text bg-surface border border-border rounded px-1.5 py-0.5">
                                       Supplier: {supplierName || 'Sourced'}
                                     </span>
                                   ) : (
-                                    <span className="text-[10px] font-normal text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">
+                                    <span className="text-[10px] font-normal text-primary bg-primary-light border border-primary/30 rounded px-1.5 py-0.5">
                                       Self Stock
                                     </span>
                                   )}
                                   {isAlreadyAdded && (
-                                    <span className="text-[10px] font-normal text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                                    <span className="text-[10px] font-normal text-warning-foreground bg-warning-soft border border-warning/30 rounded px-1.5 py-0.5">
                                       In invoice (+1)
                                     </span>
                                   )}
@@ -1359,9 +1480,9 @@ export default function NewInvoice() {
           <CardBody className="p-0 overflow-x-auto">
             {items.length === 0 ? (
               <div className="p-12 text-center text-sm text-muted space-y-4">
-                <Receipt className="mx-auto h-8 w-8 text-slate-300 mb-1" />
+                <Receipt className="mx-auto h-8 w-8 text-muted mb-1" />
                 <p className="max-w-md mx-auto text-xs text-muted">
-                  {isHistorical
+                  {stockMode === 'NO_STOCK' || isHistorical
                     ? 'No items added yet. Click below to add an item.'
                     : 'No products added yet. Use the search box above to quickly find products, or click below to add a line item.'}
                 </p>
@@ -1377,7 +1498,7 @@ export default function NewInvoice() {
                     <Plus className="h-4 w-4" />
                     <span>Add Line Item</span>
                   </Button>
-                  {!isHistorical && (
+                  {stockMode === 'STOCK' && !isHistorical && (
                     <Button
                       type="button"
                       variant="secondary"
@@ -1396,12 +1517,16 @@ export default function NewInvoice() {
               </div>
             ) : (
               <table className="w-full text-left text-sm text-text border-collapse">
-                <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
+                <thead className="border-b border-border bg-primary-light text-text text-xs font-semibold uppercase">
                   <tr>
                     <th className="px-4 py-3 min-w-[240px] text-left">Product</th>
                     <th className="px-4 py-3 min-w-[130px] text-left">Unit</th>
                     <th className="px-4 py-3 min-w-[110px] text-left">Quantity</th>
                     <th className="px-4 py-3 min-w-[130px] text-left">Rate</th>
+                    <th className="px-4 py-3 min-w-[120px] text-left">Discount (₹)</th>
+                    {stockMode === 'NO_STOCK' && (
+                      <th className="px-4 py-3 min-w-[130px] text-left">Your cost (for profit)</th>
+                    )}
                     <th className="px-4 py-3 min-w-[100px] text-left">GST %</th>
                     <th className="px-4 py-3 min-w-[120px] text-left">Amount</th>
                     <th className="px-3 py-3 w-12 text-center"></th>
@@ -1411,94 +1536,88 @@ export default function NewInvoice() {
                   {calculatedItems.map((item) => {
                     const availableUnits = item.productDoc?.units || [];
                     const availableProductsForRow = allProducts.filter(
-                      (p) => !selectedProductIds.has(p._id) || p._id === item.productId
+                      (product) =>
+                        stockMode === 'NO_STOCK' ||
+                        !selectedProductIds.has(product._id) ||
+                        product._id === item.productId
                     );
 
                     return (
-                      <tr key={item.rowId} className="align-top hover:bg-slate-50/50">
+                      <tr key={item.rowId} className="align-top hover:bg-surface/50">
                         {/* Product Selector / Name */}
                         <td className="px-4 py-3">
-                          {isHistorical ? (
-                            <div className="space-y-1">
+                          {stockMode === 'NO_STOCK' || isHistorical ? (
+                            <div className="space-y-2">
+                              <SearchableSelect
+                                name={`invoice-product-${item.rowId}`}
+                                value={item.productId || ''}
+                                onChange={(value) => handleProductChange(item.rowId, value)}
+                                options={[
+                                  { value: '', label: 'No catalog product (manual item)' },
+                                  ...availableProductsForRow.map((product) => ({
+                                    value: product._id,
+                                    label: product.name,
+                                  })),
+                                ]}
+                                getLabel={(option) => option.label}
+                                getValue={(option) => option.value}
+                                placeholder="Optional catalog product..."
+                                selectOnly
+                              />
                               <Input
-                                placeholder="Type item name (e.g. Red Bricks, River Sand)..."
-                                value={item.productName || ''}
+                                placeholder="Item description"
+                                value={item.description || item.productName || ''}
                                 onChange={(e) =>
-                                  handleFieldChange(item.rowId, 'productName', e.target.value)
+                                  handleFieldChange(item.rowId, 'description', e.target.value)
                                 }
                                 wrapperClassName="space-y-0"
                                 className="text-sm font-semibold"
-                                required
+                                required={!item.productId}
                               />
-                              <p className="text-[10px] text-muted">
-                                Self-input item • Will not be added to inventory
+                              <p className="text-xs text-muted">
+                                Optional product link • Inventory remains unchanged
                               </p>
                             </div>
                           ) : (
-                            <>
-                              <Select
-                                value={item.productId}
-                                onChange={(e) => handleProductChange(item.rowId, e.target.value)}
-                                placeholder="Select product..."
-                                wrapperClassName="space-y-0"
-                                required
-                              >
-                                <option value="NEW_PRODUCT" className="font-semibold text-primary">
-                                  + Add new product
-                                </option>
-                                {availableProductsForRow.map((p) => {
-                                  const isSupplier = p.sourceType === 'supplier';
-                                  const tag = isSupplier
-                                    ? `Supplier: ${p.supplier?.name || 'Sourced'}`
-                                    : 'Self Stock';
-                                  return (
-                                    <option key={p._id} value={p._id}>
-                                      {p.name} [{tag}] ({p.currentStock} {p.baseUnit} in stock)
-                                    </option>
-                                  );
-                                })}
-                              </Select>
-
-                              {item.productDoc && (
-                                <div className="flex items-center gap-2 mt-1.5 text-xs flex-wrap">
-                                  {item.productDoc.sourceType === 'supplier' ? (
-                                    <span className="text-[10px] text-slate-700 bg-slate-100 border border-slate-200 rounded px-1.5 py-0.5">
-                                      🏢 Supplier: {item.productDoc.supplier?.name || 'Sourced'}
-                                    </span>
-                                  ) : (
-                                    <span className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">
-                                      📍 Self / Direct Stock
-                                    </span>
-                                  )}
-                                  <span className="text-muted">
-                                    Available: <strong>{item.available} {item.baseUnit}</strong>
-                                  </span>
-                                  {item.hsn && <span className="text-muted">• HSN: {item.hsn}</span>}
-                                </div>
-                              )}
-
-                              {item.exceedsStock && (
-                                <div className="flex items-center gap-1 text-xs text-danger font-semibold mt-1">
-                                  <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" />
-                                  <span>
-                                    Exceeds stock! (Needed: {productStockAggregation[item.productId]}{' '}
-                                    {item.baseUnit})
-                                  </span>
-                                </div>
-                              )}
-                            </>
+                            <SearchableSelect
+                              name={`invoice-product-${item.rowId}`}
+                              value={item.productId || ''}
+                              onChange={(value) => handleProductChange(item.rowId, value)}
+                              options={availableProductsForRow.map((product) => ({
+                                value: product._id,
+                                label: `${product.name} (${formatNumber(product.currentStock)} ${product.baseUnit} available)`,
+                              }))}
+                              getLabel={(option) => option.label}
+                              getValue={(option) => option.value}
+                              placeholder="Search products and available stock..."
+                              required
+                              selectOnly
+                              error={
+                                item.exceedsStock
+                                  ? `Exceeds stock: ${formatNumber(productStockAggregation[item.productId])} ${item.baseUnit} needed, ${formatNumber(item.available)} available.`
+                                  : undefined
+                              }
+                            />
+                          )}
+                          {item.productDoc && stockMode === 'STOCK' && !isHistorical && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                              <span className="text-muted">
+                                Available: <strong>{formatNumber(item.available)} {item.baseUnit}</strong>
+                              </span>
+                              {item.hsn && <span className="text-muted">• HSN: {item.hsn}</span>}
+                            </div>
                           )}
                         </td>
 
                         {/* Unit Select */}
                         <td className="px-4 py-3">
-                          {isHistorical ? (
+                          {!item.productId ? (
                             <Select
-                              value={item.unit || 'pcs'}
+                              value={item.unit || 'piece'}
                               onChange={(e) => handleFieldChange(item.rowId, 'unit', e.target.value)}
                               wrapperClassName="space-y-0"
                             >
-                              {COMMON_CONSTRUCTION_UNITS.map((u) => (
+                              {COMMON_UNITS.map((u) => (
                                 <option key={u} value={u}>
                                   {u}
                                 </option>
@@ -1537,7 +1656,7 @@ export default function NewInvoice() {
                             onChange={(e) => handleFieldChange(item.rowId, 'quantity', e.target.value)}
                             wrapperClassName="space-y-0"
                             className="text-left"
-                            disabled={!isHistorical && !item.productId}
+                            disabled={stockMode === 'STOCK' && !isHistorical && !item.productId}
                             required
                           />
                         </td>
@@ -1552,10 +1671,46 @@ export default function NewInvoice() {
                             onChange={(e) => handleFieldChange(item.rowId, 'rate', e.target.value)}
                             wrapperClassName="space-y-0"
                             className="text-left"
-                            disabled={!isHistorical && !item.productId}
+                            disabled={stockMode === 'STOCK' && !isHistorical && !item.productId}
                             required
                           />
                         </td>
+
+                        {/* Fixed line discount */}
+                        <td className="px-4 py-3 text-left">
+                          <Input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={item.discount}
+                            onChange={(e) => handleFieldChange(item.rowId, 'discount', e.target.value)}
+                            wrapperClassName="space-y-0"
+                            className="text-left"
+                            disabled={stockMode === 'STOCK' && !isHistorical && !item.productId}
+                          />
+                          {!item.discountValid && (
+                            <p className="mt-1 text-xs font-medium text-danger">
+                              Discount cannot exceed line amount.
+                            </p>
+                          )}
+                        </td>
+
+                        {stockMode === 'NO_STOCK' && (
+                          <td className="px-4 py-3 text-left">
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="Optional"
+                              value={item.costRate}
+                              onChange={(e) => handleFieldChange(item.rowId, 'costRate', e.target.value)}
+                              wrapperClassName="space-y-0"
+                              className="text-left"
+                              aria-label={`Your cost for ${item.description || item.productName || 'item'} per ${item.unit || 'unit'}`}
+                            />
+                            <p className="mt-1 text-xs text-muted">Per {item.unit || 'unit'}</p>
+                          </td>
+                        )}
 
                         {/* GST % */}
                         <td className="px-4 py-3 text-left">
@@ -1564,7 +1719,7 @@ export default function NewInvoice() {
                             onChange={(e) => handleFieldChange(item.rowId, 'gstRate', Number(e.target.value))}
                             placeholder={null}
                             wrapperClassName="space-y-0"
-                            disabled={!isHistorical && !item.productId}
+                            disabled={stockMode === 'STOCK' && !isHistorical && !item.productId}
                           >
                             <option value={0}>0%</option>
                             <option value={5}>5%</option>
@@ -1612,8 +1767,8 @@ export default function NewInvoice() {
             <CardBody>
               <textarea
                 rows={4}
-                className="w-full rounded border border-border bg-surface px-3 py-2 text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
-                placeholder="Additional instructions, delivery vehicle number, terms..."
+                className="w-full rounded border border-border bg-card px-3 py-2 text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+                placeholder="Additional instructions, delivery details, or terms..."
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
@@ -1685,7 +1840,7 @@ export default function NewInvoice() {
               </div>
 
               {/* Balance Due */}
-              <div className="flex items-center justify-between rounded bg-slate-50 p-3 text-sm">
+              <div className="flex items-center justify-between rounded bg-surface p-3 text-sm">
                 <span className="font-semibold text-text">Net Balance Due:</span>
                 <span
                   className={`tabular-nums font-bold text-base ${
@@ -1694,31 +1849,30 @@ export default function NewInvoice() {
                 >
                   {formatCurrency(effectiveBalanceDue)}
                   {effectiveBalanceDue === 0 && advanceToApply > 0 && (
-                    <span className="ml-1.5 text-xs font-normal text-emerald-600 block sm:inline">
+                    <span className="ml-1.5 text-xs font-normal text-primary block sm:inline">
                       (Settled via Advance)
                     </span>
                   )}
                 </span>
               </div>
 
-              {/* Save Button */}
-              <div className="flex justify-end pt-3">
-                <Button
-                  type="submit"
-                  variant={isHistorical ? 'warning' : 'primary'}
-                  loading={isSubmitting}
-                  disabled={!canSave || isSubmitting}
-                  className="w-full sm:w-auto"
-                >
-                  {isEditMode
-                    ? 'Update Invoice'
-                    : isHistorical
-                    ? 'Save Past Customer Bill'
-                    : 'Save & Generate Invoice'}
-                </Button>
-              </div>
             </CardBody>
           </Card>
+        </div>
+        <div className="sticky bottom-0 z-20 flex justify-end rounded-lg border border-border bg-card/95 p-3 shadow-lg backdrop-blur">
+          <Button
+            type="submit"
+            variant={isHistorical ? 'warning' : 'primary'}
+            loading={isSubmitting}
+            disabled={!canSave || isSubmitting}
+            className="w-full sm:w-auto"
+          >
+            {isEditMode
+              ? 'Update Invoice'
+              : isHistorical
+              ? 'Save Past Customer Bill'
+              : 'Save & Generate Invoice'}
+          </Button>
         </div>
       </form>
 

@@ -12,6 +12,8 @@ import Spinner from '../components/ui/Spinner';
 import SupplierModal from '../components/suppliers/SupplierModal';
 import ProductModal from '../components/products/ProductModal';
 import ManageUnitsModal from '../components/products/ManageUnitsModal';
+import { round, roundBaseQty, sumRounded } from '../lib/money';
+import useUnsavedChanges from '../hooks/useUnsavedChanges';
 
 // Memoized Desktop Table Row
 const PurchaseItemRow = memo(function PurchaseItemRow({
@@ -28,7 +30,7 @@ const PurchaseItemRow = memo(function PurchaseItemRow({
   const addedBase = (Number(row.quantity) || 0) * (Number(row.factor) || 1);
 
   return (
-    <tr className="align-top hover:bg-slate-50/50">
+    <tr className="align-top hover:bg-surface/50">
       {/* Product */}
       <td className="px-4 py-3">
         <Select
@@ -104,11 +106,20 @@ const PurchaseItemRow = memo(function PurchaseItemRow({
           wrapperClassName="space-y-0"
           required
         />
-        {selectedProd?.gstRate ? (
-          <span className="block mt-1 text-left text-[11px] text-muted">
-            GST: {selectedProd.gstRate}%
-          </span>
-        ) : null}
+      </td>
+
+      {/* GST */}
+      <td className="px-4 py-3">
+        <Select
+          value={row.gstRate ?? 0}
+          onChange={(e) => onFieldChange(row.id, 'gstRate', Number(e.target.value))}
+          wrapperClassName="space-y-0"
+          aria-label={`GST rate for ${selectedProd?.name || 'purchase item'}`}
+        >
+          {[0, 5, 12, 18, 28].map((rate) => (
+            <option key={rate} value={rate}>{rate}%</option>
+          ))}
+        </Select>
       </td>
 
       {/* Line Amount */}
@@ -148,7 +159,7 @@ const PurchaseItemCard = memo(function PurchaseItemCard({
   const addedBase = (Number(row.quantity) || 0) * (Number(row.factor) || 1);
 
   return (
-    <div className="rounded-lg border border-border bg-surface p-3.5 space-y-3 shadow-sm">
+    <div className="rounded-lg border border-border bg-card p-3.5 space-y-3 shadow-sm">
       {/* Row 1: Product dropdown */}
       <div>
         <Select
@@ -233,13 +244,16 @@ const PurchaseItemCard = memo(function PurchaseItemCard({
           />
         </div>
         <div>
-          <Input
+          <Select
             label="GST Rate"
-            value={selectedProd?.gstRate ? `${selectedProd.gstRate}%` : '0%'}
-            disabled
-            className="text-left bg-slate-50 text-muted"
+            value={row.gstRate ?? 0}
+            onChange={(e) => onFieldChange(row.id, 'gstRate', Number(e.target.value))}
             wrapperClassName="space-y-1"
-          />
+          >
+            {[0, 5, 12, 18, 28].map((rate) => (
+              <option key={rate} value={rate}>{rate}%</option>
+            ))}
+          </Select>
         </div>
       </div>
 
@@ -270,6 +284,7 @@ export default function NewPurchase() {
   const { id } = useParams();
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
+  const { markDirty, confirmDiscard } = useUnsavedChanges();
   const queryClient = useQueryClient();
 
   // Supplier modal state
@@ -299,6 +314,7 @@ export default function NewPurchase() {
       unit: '',
       quantity: 1,
       rate: 0,
+      gstRate: 0,
       factor: 1,
       baseUnit: '',
     },
@@ -341,6 +357,7 @@ export default function NewPurchase() {
             unit: item.unit?.name || item.unit || '',
             quantity: item.quantity,
             rate: item.rate,
+            gstRate: item.gstRate ?? 0,
             factor: item.unit?.factor || item.factor || 1,
             baseUnit: item.product?.baseUnit || item.baseUnit || '',
           }))
@@ -395,6 +412,7 @@ export default function NewPurchase() {
                 factor: defaultUnit ? Number(defaultUnit.factor) : 1,
                 baseUnit: newProd.baseUnit,
                 rate: item.rate || 0,
+                gstRate: 0,
               };
             }
             return item;
@@ -434,6 +452,7 @@ export default function NewPurchase() {
               factor: 1,
               baseUnit: '',
               rate: 0,
+              gstRate: 0,
             };
           }
 
@@ -450,6 +469,7 @@ export default function NewPurchase() {
             factor: defaultUnit ? Number(defaultUnit.factor) : 1,
             baseUnit: selectedProd.baseUnit,
             rate: item.rate || 0,
+            gstRate: 0,
           };
         }
         return item;
@@ -486,7 +506,7 @@ export default function NewPurchase() {
         return item;
       })
     );
-  }, [items, products]);
+  }, [items]);
 
   const handleUnitsSaved = useCallback((updatedProduct, newUnitName) => {
     queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -540,6 +560,7 @@ export default function NewPurchase() {
         unit: '',
         quantity: 1,
         rate: 0,
+        gstRate: 0,
         factor: 1,
         baseUnit: '',
       },
@@ -556,12 +577,10 @@ export default function NewPurchase() {
       const qty = Number(item.quantity) || 0;
       const rate = Number(item.rate) || 0;
       const factor = Number(item.factor) || 1;
-      const lineAmount = qty * rate;
-      const addedBaseQty = qty * factor;
-
-      const prod = products.find((p) => p._id === item.productId);
-      const gstRate = prod?.gstRate || 0;
-      const gstAmount = (lineAmount * gstRate) / 100;
+      const lineAmount = round(qty * rate);
+      const addedBaseQty = roundBaseQty(qty * factor);
+      const gstRate = Number(item.gstRate) || 0;
+      const gstAmount = round((lineAmount * gstRate) / 100);
 
       return {
         ...item,
@@ -574,14 +593,14 @@ export default function NewPurchase() {
   }, [items, products]);
 
   const subtotal = useMemo(
-    () => calculatedItems.reduce((acc, curr) => acc + curr.lineAmount, 0),
+    () => sumRounded(calculatedItems.map((item) => item.lineAmount)),
     [calculatedItems]
   );
   const gstTotal = useMemo(
-    () => calculatedItems.reduce((acc, curr) => acc + curr.gstAmount, 0),
+    () => sumRounded(calculatedItems.map((item) => item.gstAmount)),
     [calculatedItems]
   );
-  const grandTotal = subtotal + gstTotal;
+  const grandTotal = sumRounded([subtotal, gstTotal]);
   const numericPaid = Math.max(0, Number(paidAmount) || 0);
   const balanceDue = Math.max(0, grandTotal - numericPaid);
 
@@ -687,6 +706,7 @@ export default function NewPurchase() {
         unit: i.unit,
         quantity: Number(i.quantity),
         rate: Number(i.rate),
+        gstRate: Number(i.gstRate) || 0,
       })),
     };
 
@@ -706,15 +726,19 @@ export default function NewPurchase() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Top Header */}
+    <div
+      className="mx-auto w-full max-w-[1240px] space-y-6"
+      onClickCapture={markDirty}
+    >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-3">
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            onClick={() => navigate(isEditMode ? `/purchases/${id}` : '/purchases')}
+            onClick={() =>
+              confirmDiscard(() => navigate(isEditMode ? `/purchases/${id}` : '/purchases'))
+            }
             className="p-2 min-h-[44px] min-w-[44px]"
             aria-label="Back"
           >
@@ -727,7 +751,7 @@ export default function NewPurchase() {
             <p className="text-xs sm:text-sm text-muted">
               {isEditMode
                 ? `Update inward record ${existingPurchaseResponse?.purchaseNo || ''}`
-                : 'Record inward materials and update inventory stock'}
+                : 'Record incoming products and update inventory stock'}
             </p>
           </div>
         </div>
@@ -740,7 +764,11 @@ export default function NewPurchase() {
         </div>
       )}
 
-      <form onSubmit={handleSavePurchase} className="space-y-6 pb-28 md:pb-6">
+      <form
+        onSubmit={handleSavePurchase}
+        onChangeCapture={markDirty}
+        className="space-y-6 pb-28 md:pb-6"
+      >
         {/* Supplier & Document Metadata Card */}
         <Card>
           <CardHeader>
@@ -765,7 +793,7 @@ export default function NewPurchase() {
                   )}
                 </div>
                 {isEditMode ? (
-                  <div className="p-3 rounded-lg border border-border bg-slate-100/75 min-h-[44px] flex items-center justify-between">
+                  <div className="p-3 rounded-lg border border-border bg-surface/75 min-h-[44px] flex items-center justify-between">
                     <div>
                       <p className="font-bold text-text text-sm">
                         {existingPurchaseResponse?.supplier?.name || suppliers.find((s) => s._id === supplierId)?.name || 'Supplier'}
@@ -774,7 +802,7 @@ export default function NewPurchase() {
                         <p className="text-xs text-muted">Phone: {existingPurchaseResponse.supplier.phone}</p>
                       )}
                     </div>
-                    <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                    <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-surface text-text">
                       Read Only
                     </span>
                   </div>
@@ -804,7 +832,7 @@ export default function NewPurchase() {
                   onChange={(e) => setDate(e.target.value)}
                   disabled={isEditMode}
                   readOnly={isEditMode}
-                  className={isEditMode ? 'bg-slate-100 cursor-not-allowed text-muted font-medium' : ''}
+                  className={isEditMode ? 'bg-surface cursor-not-allowed text-muted font-medium' : ''}
                   required
                 />
                 {isEditMode && (
@@ -871,12 +899,13 @@ export default function NewPurchase() {
             {/* Desktop Table View (md+) */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-sm text-text border-collapse">
-                <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
+                <thead className="border-b border-border bg-primary-light text-text text-xs font-semibold uppercase">
                   <tr>
                     <th className="px-4 py-3 min-w-[220px] text-left">Product</th>
                     <th className="px-4 py-3 min-w-[140px] text-left">Unit</th>
                     <th className="px-4 py-3 min-w-[120px] text-left">Quantity</th>
                     <th className="px-4 py-3 min-w-[140px] text-left">Rate / Unit (ex. GST)</th>
+                    <th className="px-4 py-3 min-w-[110px] text-left">GST %</th>
                     <th className="px-4 py-3 min-w-[140px] text-left">Amount</th>
                     <th className="px-3 py-3 w-12 text-center"></th>
                   </tr>
@@ -912,8 +941,8 @@ export default function NewPurchase() {
                 rows={4}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Optional supplier delivery remarks, transport details, etc."
-                className="w-full rounded border border-border bg-surface p-3 text-base sm:text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary min-h-[100px]"
+                placeholder="Optional delivery or purchase notes"
+                className="w-full rounded border border-border bg-card p-3 text-base sm:text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary min-h-[100px]"
               />
             </CardBody>
           </Card>
@@ -976,7 +1005,7 @@ export default function NewPurchase() {
               </div>
 
               {/* Balance Due */}
-              <div className="flex items-center justify-between rounded bg-slate-50 p-3 text-sm">
+              <div className="flex items-center justify-between rounded bg-surface p-3 text-sm">
                 <span className="font-semibold text-text">Balance Due:</span>
                 <span
                   className={`tabular-nums font-bold text-base ${
@@ -987,14 +1016,14 @@ export default function NewPurchase() {
                 </span>
               </div>
 
-              {/* Desktop Save Button */}
-              <div className="hidden md:flex justify-end pt-2">
+              {/* Standalone desktop save button */}
+              <div className="hidden justify-end pt-2 md:flex">
                 <Button
                   type="submit"
                   variant="primary"
                   loading={isSubmitting}
                   disabled={isSubmitting}
-                  className="w-full sm:w-auto min-h-[44px]"
+                  className="min-h-[44px] w-full sm:w-auto"
                 >
                   {isEditMode ? 'Update Purchase' : 'Save Purchase'}
                 </Button>
@@ -1003,8 +1032,7 @@ export default function NewPurchase() {
           </Card>
         </div>
 
-        {/* Mobile Sticky Action Bar */}
-        <div className="fixed bottom-0 left-0 right-0 z-30 bg-surface border-t border-border px-4 py-3 flex items-center justify-between shadow-lg pb-safe md:hidden">
+        <div className="fixed bottom-0 left-0 right-0 z-30 bg-card border-t border-border px-4 py-3 flex items-center justify-between shadow-lg pb-safe md:hidden">
           <div>
             <span className="text-xs text-muted block">Grand Total:</span>
             <span className="text-base font-bold text-primary tabular-nums">

@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import Card, { CardBody } from '../components/ui/Card';
 import Input from '../components/ui/Input';
 import Button from '../components/ui/Button';
-import logoUrl from '../assets/logo.png';
+const logoUrl = '/logo-mark.png';
 
 export default function Login() {
   const { login } = useAuth();
@@ -58,29 +58,22 @@ export default function Login() {
   return (
     <div className="min-h-dvh flex items-center justify-center bg-page-bg px-4 py-8 pb-safe">
       <div className="w-full max-w-sm">
-        {/* Brand Header */}
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-surface p-2 shadow-sm">
-            <img
-              src={logoUrl}
-              alt="Sibham Enterprises Logo"
-              className="h-full w-full object-contain"
-            />
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-text">
-            Sibham Enterprises
-          </h1>
-          <p className="mt-1 text-xs text-muted">
-            Government Contractor &amp; General Supplier
-          </p>
-          <p className="mt-0.5 text-xs text-muted">
-            GSTIN: 19DSCPK9203C1ZX
-          </p>
-        </div>
-
-        {/* Login Card */}
-        <Card className="shadow-sm">
+        <Card className="bg-card shadow-sm">
           <CardBody className="p-6 sm:p-7">
+            <div className="mb-6 text-center">
+              <img
+                src={logoUrl}
+                alt="Building Junction logo"
+                className="mx-auto mb-4 max-h-[96px] w-auto object-contain"
+              />
+              <h1 className="text-xl sm:text-2xl font-bold text-text">
+                Building Junction
+              </h1>
+              <p className="mt-1 text-xs text-muted">
+                Business billing and inventory management
+              </p>
+            </div>
+
             {errorMessage && (
               <div className="mb-4 flex items-start gap-2.5 rounded border border-danger/20 bg-danger/10 p-3 text-sm text-danger text-left">
                 <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
@@ -94,7 +87,7 @@ export default function Login() {
                 id="email"
                 name="email"
                 type="email"
-                placeholder="admin@construction.local"
+                placeholder="admin@example.com"
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);

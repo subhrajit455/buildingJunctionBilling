@@ -21,6 +21,13 @@ const NewInvoice = lazy(() => import('./pages/NewInvoice'));
 const InvoiceDetail = lazy(() => import('./pages/InvoiceDetail'));
 const Ledgers = lazy(() => import('./pages/Ledgers'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Expenses = lazy(() => import('./pages/Expenses'));
+const ExpenseList = lazy(() => import('./pages/ExpenseList'));
+const ExpenseForm = lazy(() => import('./pages/ExpenseForm'));
+const ExpenseDetail = lazy(() => import('./pages/ExpenseDetail'));
+const ExpenseCategories = lazy(() => import('./pages/ExpenseCategories'));
+const RecurringExpenses = lazy(() => import('./pages/RecurringExpenses'));
+const ExpenseReports = lazy(() => import('./pages/ExpenseReports'));
 
 function PageLoader() {
   return (
@@ -62,6 +69,14 @@ export default function App() {
             <Route path="billing/new" element={<NewInvoice />} />
             <Route path="billing/:id" element={<InvoiceDetail />} />
             <Route path="billing/:id/edit" element={<NewInvoice />} />
+            <Route path="expenses" element={<Expenses />} />
+            <Route path="expenses/all" element={<ExpenseList />} />
+            <Route path="expenses/new" element={<ExpenseForm />} />
+            <Route path="expenses/categories" element={<ExpenseCategories />} />
+            <Route path="expenses/recurring" element={<RecurringExpenses />} />
+            <Route path="expenses/reports" element={<ExpenseReports />} />
+            <Route path="expenses/:id/edit" element={<ExpenseForm />} />
+            <Route path="expenses/:id" element={<ExpenseDetail />} />
             <Route path="ledgers" element={<Ledgers />} />
             <Route path="settings" element={<Settings />} />
           </Route>

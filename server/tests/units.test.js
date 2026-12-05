@@ -8,13 +8,60 @@ import LedgerEntry from '../models/LedgerEntry';
 import Settings from '../models/Settings';
 import Counter from '../models/Counter';
 import { createSale } from '../services/saleService';
+import { productInputSchema } from '../validators/productValidator';
 import { roundBaseQty } from '../utils/money';
+import { MASTER_UNITS } from '../constants/units';
 
 const TEST_DB_URI =
   process.env.MONGODB_TEST_URI ||
   'mongodb://127.0.0.1:27017/construction_units_test_db?replicaSet=rs0';
 
 describe('Selling Units Backend', () => {
+  it('suggests common industry-neutral units', () => {
+    expect(MASTER_UNITS).toEqual([
+      'piece',
+      'unit',
+      'nos',
+      'kg',
+      'gram',
+      'ton',
+      'meter',
+      'centimeter',
+      'feet',
+      'litre',
+      'millilitre',
+      'box',
+      'packet',
+      'set',
+      'carton',
+    ]);
+  });
+
+  it('accepts admin-defined unit names with no preset unit list', () => {
+    const result = productInputSchema.safeParse({
+      name: 'Custom Material',
+      baseUnit: 'site-specific bundle',
+      gstRate: 18,
+      units: [{ name: 'site-specific bundle' }],
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data.baseUnit).toBe('site-specific bundle');
+    expect(result.data.units[0].name).toBe('site-specific bundle');
+    expect(result.data.units[0].factor).toBe(1);
+  });
+
+  it('defaults product GST to zero when it is not supplied', () => {
+    const result = productInputSchema.safeParse({
+      name: 'GST Set At Purchase',
+      baseUnit: 'unit',
+      units: [{ name: 'unit' }],
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.data.gstRate).toBe(0);
+  });
+
   beforeAll(async () => {
     await mongoose.connect(TEST_DB_URI);
     await Promise.all([

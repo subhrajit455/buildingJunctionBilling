@@ -26,7 +26,12 @@ import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import Card, { CardBody } from '../components/ui/Card';
 import Modal from '../components/ui/Modal';
-import logoUrl from '../assets/logo.png';
+import {
+  brandLogoUrl as logoUrl,
+  getBrandColors,
+  getPdfLogoSize,
+  loadBrandLogoDataUrl,
+} from '../utils/pdfBranding';
 
 export default function QuotationDetail() {
   const { id } = useParams();
@@ -64,7 +69,7 @@ export default function QuotationDetail() {
 
   const quotation = quotationResponse;
   const settings = settingsResponse || {
-    businessName: 'Sibham Enterprises',
+    businessName: 'Building Junction',
     gstin: '',
     address: '',
     phone: '',
@@ -131,22 +136,34 @@ export default function QuotationDetail() {
         format: 'a4',
       });
 
-      const primaryColor = [194, 65, 12]; // #C2410C
-      const darkColor = [15, 23, 42]; // #0F172A
-      const mutedColor = [100, 116, 139]; // #64748B
+      const {
+        primary: primaryColor,
+        primaryLight: primaryLightColor,
+        text: darkColor,
+        muted: mutedColor,
+        border: borderColor,
+        warning: warningColor,
+        dangerSoft,
+      } = getBrandColors();
+      const logoData = await loadBrandLogoDataUrl();
+      const logoSize = getPdfLogoSize(doc, logoData);
+      const logoX = 14;
+      const logoY = 6;
+      const textX = logoX + logoSize.width + 3;
+      doc.addImage(logoData, 'PNG', logoX, logoY, logoSize.width, logoSize.height);
 
       // Brand Header
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(16);
       doc.setTextColor(...darkColor);
-      doc.text(settings.businessName || 'Sibham Enterprises', 14, 18);
+      doc.text(settings.businessName || 'Building Junction', textX, 18);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
       doc.setTextColor(...mutedColor);
       let y = 23;
       if (settings.address) {
-        doc.text(settings.address, 14, y);
+        doc.text(settings.address, textX, y);
         y += 4;
       }
       const phoneGst = [
@@ -157,7 +174,7 @@ export default function QuotationDetail() {
         .filter(Boolean)
         .join('  |  ');
       if (phoneGst) {
-        doc.text(phoneGst, 14, y);
+        doc.text(phoneGst, textX, y);
         y += 5;
       }
 
@@ -191,7 +208,7 @@ export default function QuotationDetail() {
       });
 
       // Divider line
-      doc.setDrawColor(226, 232, 240);
+      doc.setDrawColor(...borderColor);
       doc.setLineWidth(0.5);
       doc.line(14, 44, 196, 44);
 
@@ -257,8 +274,8 @@ export default function QuotationDetail() {
         body: tableRows,
         theme: 'striped',
         headStyles: {
-          fillColor: darkColor,
-          textColor: [255, 255, 255],
+          fillColor: primaryLightColor,
+          textColor: darkColor,
           fontStyle: 'bold',
           fontSize: 8,
           halign: 'left',
@@ -310,7 +327,7 @@ export default function QuotationDetail() {
 
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(7.5);
-      doc.setTextColor(180, 83, 9); // warning amber
+      doc.setTextColor(...warningColor);
       doc.text(
         '* This is an estimate, not a tax invoice. Prices are subject to availability.',
         14,
@@ -352,7 +369,7 @@ export default function QuotationDetail() {
 
       // Grand Total Box
       doc.setDrawColor(...primaryColor);
-      doc.setFillColor(254, 242, 242);
+      doc.setFillColor(...dangerSoft);
       doc.roundedRect(summaryX - 2, sumY, 65, 8, 1, 1, 'FD');
 
       doc.setFont('helvetica', 'bold');
@@ -367,7 +384,7 @@ export default function QuotationDetail() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(...darkColor);
-      doc.text(`For ${settings.businessName || 'Sibham Enterprises'}`, 196, sumY + 25, {
+      doc.text(`For ${settings.businessName || 'Building Junction'}`, 196, sumY + 25, {
         align: 'right',
       });
       doc.setFont('helvetica', 'normal');
@@ -402,7 +419,7 @@ export default function QuotationDetail() {
 
   if (quotationError || !quotation) {
     return (
-      <div className="p-8 text-center max-w-lg mx-auto bg-surface rounded-xl border border-border shadow-sm">
+      <div className="p-8 text-center max-w-lg mx-auto bg-card rounded-xl border border-border shadow-sm">
         <AlertCircle className="h-10 w-10 text-danger mx-auto mb-3" />
         <h2 className="text-base font-semibold text-text">Quotation Not Found</h2>
         <p className="text-sm text-muted mt-1">
@@ -475,7 +492,7 @@ export default function QuotationDetail() {
                 variant="ghost"
                 size="sm"
                 onClick={() => navigate(`/quotations/${id}/edit`)}
-                className="gap-1.5 text-text hover:bg-slate-100"
+                className="gap-1.5 text-text hover:bg-surface"
               >
                 <Edit3 className="h-4 w-4" />
                 <span>Edit</span>
@@ -487,7 +504,7 @@ export default function QuotationDetail() {
                 onClick={() => statusMutation.mutate('rejected')}
                 loading={statusMutation.isPending}
                 disabled={statusMutation.isPending}
-                className="gap-1.5 text-danger hover:bg-red-50"
+                className="gap-1.5 text-danger hover:bg-danger-soft"
               >
                 <XCircle className="h-4 w-4" />
                 <span>Mark Rejected</span>
@@ -539,12 +556,12 @@ export default function QuotationDetail() {
       </div>
 
       {actionError && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-danger text-sm flex items-center justify-between print:hidden">
+        <div className="p-4 rounded-lg bg-danger-soft border border-danger/30 text-danger text-sm flex items-center justify-between print:hidden">
           <span>{actionError}</span>
           <button
             type="button"
             onClick={() => setActionError('')}
-            className="text-danger hover:text-red-900 font-bold"
+            className="text-danger hover:text-danger-foreground font-bold"
           >
             ×
           </button>
@@ -553,12 +570,12 @@ export default function QuotationDetail() {
 
       {/* Converted Callout Banner */}
       {isConverted && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center justify-between print:hidden shadow-sm">
+        <div className="p-4 rounded-xl bg-primary-light border border-primary/30 text-text flex items-center justify-between print:hidden shadow-sm">
           <div className="flex items-center gap-3">
-            <CheckCircle2 className="h-5 w-5 text-emerald-600 flex-shrink-0" />
+            <CheckCircle2 className="h-5 w-5 text-primary flex-shrink-0" />
             <div>
               <span className="font-semibold text-sm">Quotation Converted</span>
-              <p className="text-xs text-emerald-700">
+              <p className="text-xs text-primary">
                 This estimate was accepted and converted into a sales tax invoice.
               </p>
             </div>
@@ -568,9 +585,9 @@ export default function QuotationDetail() {
               variant="secondary"
               size="sm"
               onClick={() => navigate(`/billing/${linkedSaleId}`)}
-              className="gap-2 border-emerald-300 text-emerald-800 bg-white hover:bg-emerald-50"
+              className="gap-2 border-primary/30 text-text bg-card hover:bg-primary-light"
             >
-              <FileCheck className="h-4 w-4 text-emerald-600" />
+              <FileCheck className="h-4 w-4 text-primary" />
               <span>
                 View {linkedInvoiceNo ? `Invoice (${linkedInvoiceNo})` : 'Invoice'}
               </span>
@@ -583,25 +600,25 @@ export default function QuotationDetail() {
       <div className="overflow-x-auto -mx-4 sm:mx-0 px-4 sm:px-0 py-1 print:overflow-visible print:mx-0 print:px-0">
         <div
           ref={printRef}
-          className="print-area min-w-[680px] sm:min-w-0 rounded-xl border border-border bg-surface p-6 sm:p-10 shadow-sm space-y-8 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0"
+          className="print-area min-w-[680px] sm:min-w-0 rounded-xl border border-border bg-card p-6 sm:p-10 shadow-sm space-y-8 print:border-none print:shadow-none print:p-0 print:m-0 print:min-w-0"
         >
         {/* Document Header */}
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6 border-b border-border pb-6">
           {/* Business Info */}
           <div className="flex items-start gap-4">
-            <div className="h-16 w-16 rounded-xl border border-border bg-white p-2 shadow-sm flex items-center justify-center flex-shrink-0">
+            <div className="h-16 w-12 rounded-xl border border-border bg-card p-0.5 shadow-sm flex items-center justify-center flex-shrink-0">
               <img
                 src={logoUrl}
-                alt="Logo"
+                alt="Building Junction logo"
                 className="h-full w-full object-contain"
               />
             </div>
             <div>
               <h2 className="text-xl font-bold tracking-tight text-text">
-                {settings.businessName || 'Sibham Enterprises'}
+                {settings.businessName || 'Building Junction'}
               </h2>
               <p className="text-xs text-primary font-medium">
-                Building Materials &amp; Hardware
+                Products &amp; Services
               </p>
               {settings.address && (
                 <p className="text-xs text-muted mt-1 max-w-sm">
@@ -618,7 +635,7 @@ export default function QuotationDetail() {
 
           {/* Quotation Metadata (Right Header) */}
           <div className="text-left sm:text-right space-y-1.5">
-            <div className="inline-block px-3 py-1 rounded bg-slate-100 text-text font-bold text-xs uppercase tracking-wider border border-slate-200">
+            <div className="inline-block px-3 py-1 rounded bg-surface text-text font-bold text-xs uppercase tracking-wider border border-border">
               QUOTATION / ESTIMATE
             </div>
             <div className="text-2xl font-extrabold text-primary tracking-tight tabular-nums">
@@ -654,7 +671,7 @@ export default function QuotationDetail() {
         </div>
 
         {/* Customer Snapshot Box */}
-        <div className="rounded-lg border border-border bg-slate-50/70 p-4">
+        <div className="rounded-lg border border-border bg-surface/70 p-4">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block mb-1">
             Estimate Prepared For
           </span>
@@ -683,7 +700,7 @@ export default function QuotationDetail() {
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left border-collapse">
             <thead>
-              <tr className="border-y border-border bg-slate-50 text-muted font-semibold">
+              <tr className="border-y border-border bg-primary-light text-text font-semibold">
                 <th className="py-2.5 px-3 w-8 text-center">#</th>
                 <th className="py-2.5 px-3">Item Description</th>
                 <th className="py-2.5 px-3">HSN</th>
@@ -697,7 +714,7 @@ export default function QuotationDetail() {
             </thead>
             <tbody className="divide-y divide-border">
               {quotation.items?.map((item, index) => (
-                <tr key={index} className="hover:bg-slate-50/50">
+                <tr key={index} className="hover:bg-surface/50">
                   <td className="py-3 px-3 text-center text-muted font-mono">
                     {index + 1}
                   </td>
@@ -735,7 +752,7 @@ export default function QuotationDetail() {
               <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block mb-1">
                 Estimated Amount in Words
               </span>
-              <p className="text-xs font-semibold text-text bg-slate-50 p-2.5 rounded-lg border border-border">
+              <p className="text-xs font-semibold text-text bg-surface p-2.5 rounded-lg border border-border">
                 {numberToWords(quotation.grandTotal)}
               </p>
             </div>
@@ -745,14 +762,14 @@ export default function QuotationDetail() {
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-muted block mb-1">
                   Terms / Remarks
                 </span>
-                <p className="text-xs text-text bg-slate-50 p-2.5 rounded-lg border border-border whitespace-pre-line">
+                <p className="text-xs text-text bg-surface p-2.5 rounded-lg border border-border whitespace-pre-line">
                   {quotation.notes}
                 </p>
               </div>
             )}
 
-            <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-800 text-[11px] flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5 text-amber-600" />
+            <div className="p-3 rounded-lg bg-warning-soft/70 border border-warning/30 text-warning-foreground text-[11px] flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5 text-warning" />
               <span>
                 <strong>Notice:</strong> This is an estimate, not a tax invoice.
                 Prices and stock availability are guaranteed only upon invoice conversion.
@@ -761,7 +778,7 @@ export default function QuotationDetail() {
           </div>
 
           {/* Numerical Totals */}
-          <div className="space-y-2.5 bg-slate-50/60 p-4 rounded-xl border border-border">
+          <div className="space-y-2.5 bg-surface/60 p-4 rounded-xl border border-border">
             <div className="flex justify-between text-xs text-text">
               <span className="text-muted">Subtotal (Taxable Value):</span>
               <span className="font-medium tabular-nums">
@@ -809,9 +826,9 @@ export default function QuotationDetail() {
           </div>
           <div className="text-center">
             <div className="font-semibold text-text mb-12">
-              For {settings.businessName || 'Sibham Enterprises'}
+              For {settings.businessName || 'Building Junction'}
             </div>
-            <div className="pt-1 border-t border-slate-300 text-muted text-[11px]">
+            <div className="pt-1 border-t border-border text-muted text-[11px]">
               Authorized Signatory
             </div>
           </div>
@@ -835,7 +852,7 @@ export default function QuotationDetail() {
           </p>
 
           {deleteError && (
-            <div className="rounded-lg bg-red-50 p-3 text-xs text-danger border border-red-200">
+            <div className="rounded-lg bg-danger-soft p-3 text-xs text-danger border border-danger/30">
               {deleteError}
             </div>
           )}

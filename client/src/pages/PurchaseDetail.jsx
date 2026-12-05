@@ -114,10 +114,10 @@ export default function PurchaseDetail() {
 
   if (isError || !purchase) {
     return (
-      <div className="rounded border border-red-200 bg-red-50 p-6 text-center">
+      <div className="rounded border border-danger/30 bg-danger-soft p-6 text-center">
         <AlertTriangle className="mx-auto h-8 w-8 text-danger mb-2" />
         <h3 className="text-base font-semibold text-danger">Failed to load purchase</h3>
-        <p className="text-sm text-slate-600 mt-1">
+        <p className="text-sm text-muted mt-1">
           {error?.response?.data?.message || error?.message || 'Purchase not found'}
         </p>
         <Button variant="secondary" size="sm" onClick={() => navigate('/purchases')} className="mt-4">
@@ -212,12 +212,12 @@ export default function PurchaseDetail() {
 
       {/* Cancellation Notice Banner */}
       {isCancelled && (
-        <div className="rounded border border-red-300 bg-red-50 p-4 text-sm text-danger">
+        <div className="rounded border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
           <div className="flex items-center gap-2 font-semibold">
             <XCircle className="h-5 w-5 flex-shrink-0" />
             <span>This purchase was cancelled on {formatDate(purchase.cancelledAt)}</span>
           </div>
-          <p className="mt-1 text-xs text-red-800 ml-7">
+          <p className="mt-1 text-xs text-danger-foreground ml-7">
             Reason: <span className="font-medium">{purchase.cancelReason || 'No reason provided'}</span>
           </p>
         </div>
@@ -258,7 +258,7 @@ export default function PurchaseDetail() {
           </div>
 
           {/* Supplier Info */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 rounded border border-border bg-slate-50/50 p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 rounded border border-border bg-surface/50 p-4">
             <div>
               <p className="text-xs font-semibold text-muted uppercase tracking-wider">
                 Supplier Information
@@ -296,7 +296,7 @@ export default function PurchaseDetail() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-text border-collapse">
               <thead>
-                <tr className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
+                <tr className="border-b border-border bg-primary-light text-text text-xs font-semibold uppercase">
                   <th className="py-2.5 px-3">#</th>
                   <th className="py-2.5 px-3">Product Name</th>
                   <th className="py-2.5 px-3">HSN</th>
@@ -310,7 +310,7 @@ export default function PurchaseDetail() {
               </thead>
               <tbody className="divide-y divide-border">
                 {purchase.items?.map((item, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50/50">
+                  <tr key={idx} className="hover:bg-surface/50">
                     <td className="py-3 px-3 text-xs text-muted">{idx + 1}</td>
                     <td className="py-3 px-3 font-semibold text-text">{item.productName}</td>
                     <td className="py-3 px-3 font-mono text-xs text-muted">{item.hsn || '—'}</td>
@@ -340,7 +340,7 @@ export default function PurchaseDetail() {
               {purchase.notes && (
                 <>
                   <span className="font-semibold text-text uppercase tracking-wider block">Notes:</span>
-                  <p className="bg-slate-50 p-2.5 rounded border border-border">{purchase.notes}</p>
+                  <p className="bg-surface p-2.5 rounded border border-border">{purchase.notes}</p>
                 </>
               )}
             </div>
@@ -398,7 +398,7 @@ export default function PurchaseDetail() {
       >
         <form onSubmit={handleConfirmCancel} className="space-y-4">
           {cancelError && (
-            <div className="rounded border border-red-200 bg-red-50 p-3 text-xs text-danger font-medium flex items-start gap-2">
+            <div className="rounded border border-danger/30 bg-danger-soft p-3 text-xs text-danger font-medium flex items-start gap-2">
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
               <span>{cancelError}</span>
             </div>

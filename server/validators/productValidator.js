@@ -4,10 +4,13 @@ const productUnitSchema = z.object({
   name: z
     .string()
     .min(1, 'Unit name is required')
-    .max(20, 'Unit name cannot exceed 20 characters')
+    .max(50, 'Unit name cannot exceed 50 characters')
     .trim()
     .toLowerCase(),
-  factor: z.coerce.number().positive('Unit conversion factor must be greater than 0'),
+  factor: z.coerce
+    .number()
+    .positive('Unit conversion factor must be greater than 0')
+    .default(1),
   sellingPrice: z.coerce.number().min(0, 'Selling price must be 0 or greater').default(0),
 });
 
@@ -16,10 +19,18 @@ const productInputSchema = z
     name: z.string().min(1, 'Product name is required').trim(),
     category: z.string().trim().default('General'),
     hsn: z.string().trim().default(''),
-    gstRate: z.coerce.number().refine((val) => [0, 5, 12, 18, 28].includes(val), {
-      message: 'GST rate must be one of 0, 5, 12, 18, or 28%',
-    }),
-    baseUnit: z.string().min(1, 'Base unit is required').trim().toLowerCase(),
+    gstRate: z.coerce
+      .number()
+      .refine((val) => [0, 5, 12, 18, 28].includes(val), {
+        message: 'GST rate must be one of 0, 5, 12, 18, or 28%',
+      })
+      .default(0),
+    baseUnit: z
+      .string()
+      .trim()
+      .min(1, 'Base unit is required')
+      .max(50, 'Base unit cannot exceed 50 characters')
+      .toLowerCase(),
     units: z.array(productUnitSchema).min(1, 'At least one unit is required'),
     minStock: z.coerce.number().min(0, 'Minimum stock cannot be negative').default(0),
     isActive: z.boolean().default(true),

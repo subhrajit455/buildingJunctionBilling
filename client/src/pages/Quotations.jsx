@@ -138,7 +138,7 @@ export default function Quotations() {
           )}
         </div>
 
-        <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 tabular-nums">
+        <div className="flex items-center justify-between text-xs pt-2 border-t border-border tabular-nums">
           <span className="text-muted">Estimated Total</span>
           <span className="font-extrabold text-sm text-text">{formatCurrency(quo.grandTotal)}</span>
         </div>
@@ -180,8 +180,8 @@ export default function Quotations() {
 
       {/* Quotations List */}
       {isError ? (
-        <div className="p-8 text-center bg-red-50 rounded-lg border border-red-200">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-danger mb-3">
+        <div className="p-8 text-center bg-danger-soft rounded-lg border border-danger/30">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger-soft text-danger mb-3">
             <AlertCircle className="h-6 w-6" />
           </div>
           <p className="text-sm font-semibold text-danger">

@@ -9,7 +9,7 @@ export default defineConfig({
     proxy: {
       '/api': {
         target: 'http://localhost:5001',
-        // target: "https://collage.vaisacademy.com/shibhamConstruction",
+        // target: "https://collage.vaisacademy.com/",
         changeOrigin: true,
       },
     },

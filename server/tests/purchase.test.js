@@ -394,6 +394,43 @@ describe('Purchase & Ledger Backend (Replica Set Transactions)', () => {
     expect(ledger.totalCredits).toBe(15500); // 5000 + 10500
   });
 
+  it('uses the GST rate selected on each purchase line, defaulting independently of product GST', async () => {
+    const supplier = await Supplier.create({ name: 'GST Choice Supplier' });
+    const product = await Product.create({
+      name: 'Purchase GST Override Product',
+      category: 'General',
+      gstRate: 18,
+      baseUnit: 'unit',
+      units: [{ name: 'unit', factor: 1, sellingPrice: 0 }],
+    });
+
+    const purchase = await createPurchase({
+      supplierId: supplier._id.toString(),
+      items: [
+        {
+          productId: product._id.toString(),
+          unit: 'unit',
+          quantity: 2,
+          rate: 100,
+          gstRate: 0,
+        },
+        {
+          productId: product._id.toString(),
+          unit: 'unit',
+          quantity: 1,
+          rate: 100,
+          gstRate: 5,
+        },
+      ],
+      paidAmount: 0,
+    });
+
+    expect(purchase.items.map((item) => item.gstRate)).toEqual([0, 5]);
+    expect(purchase.subtotal).toBe(300);
+    expect(purchase.gstTotal).toBe(5);
+    expect(purchase.grandTotal).toBe(305);
+  });
+
   it('6. Stock adjustment updates product stock and records adjustment movement', async () => {
     const product = await Product.create({
       name: 'White Cement 1kg',

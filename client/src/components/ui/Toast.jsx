@@ -18,18 +18,19 @@ export default function Toast({
 
   if (!message) return null;
 
+  const normalizedType = type === 'error' ? 'danger' : type;
   const styles = {
-    success: 'bg-emerald-50 text-success border-emerald-300',
-    danger: 'bg-red-50 text-danger border-red-300',
-    warning: 'bg-amber-50 text-warning border-amber-300',
-    info: 'bg-blue-50 text-info border-blue-300',
-  }[type] || 'bg-blue-50 text-info border-blue-300';
+    success: 'bg-success-soft text-success-foreground border-success/30',
+    danger: 'bg-danger-soft text-danger-foreground border-danger/30',
+    warning: 'bg-warning-soft text-warning-foreground border-warning/30',
+    info: 'bg-primary-light text-text border-primary/30',
+  }[normalizedType] || 'bg-primary-light text-text border-primary/30';
 
   const icons = {
-    success: <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0" />,
-    danger: <AlertCircle className="h-4 w-4 text-danger flex-shrink-0" />,
-    warning: <AlertTriangle className="h-4 w-4 text-warning flex-shrink-0" />,
-    info: <Info className="h-4 w-4 text-info flex-shrink-0" />,
+    success: <CheckCircle2 className="h-4 w-4 text-success-foreground flex-shrink-0" />,
+    danger: <AlertCircle className="h-4 w-4 text-danger-foreground flex-shrink-0" />,
+    warning: <AlertTriangle className="h-4 w-4 text-warning-foreground flex-shrink-0" />,
+    info: <Info className="h-4 w-4 text-primary flex-shrink-0" />,
   };
 
   return (
@@ -38,14 +39,14 @@ export default function Toast({
       className={`fixed top-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-96 z-50 flex items-center justify-between rounded-lg border p-3.5 text-sm shadow-md transition-all animate-in fade-in slide-in-from-top-2 ${styles} ${className}`}
     >
       <div className="flex items-center gap-2.5 min-w-0">
-        {icons[type]}
+        {icons[normalizedType]}
         <span className="font-medium text-xs sm:text-sm truncate">{message}</span>
       </div>
       {onClose && (
         <button
           type="button"
           onClick={onClose}
-          className="ml-3 rounded p-1 hover:bg-black/5 transition-colors flex-shrink-0 min-h-[32px] min-w-[32px] flex items-center justify-center"
+          className="ml-3 rounded p-1 hover:bg-text/5 transition-colors flex-shrink-0 min-h-[32px] min-w-[32px] flex items-center justify-center"
           aria-label="Close notification"
         >
           <X className="h-4 w-4" />

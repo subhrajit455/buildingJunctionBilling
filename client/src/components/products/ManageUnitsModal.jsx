@@ -1,21 +1,16 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import React, { useState, useEffect } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Scale,
   Plus,
   Trash2,
   AlertCircle,
   CheckCircle2,
-  ArrowRightLeft,
-  Info,
 } from 'lucide-react';
 import api from '../../lib/api';
 import Modal from '../ui/Modal';
 import Input from '../ui/Input';
-import Select from '../ui/Select';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
-import { formatCurrency, formatNumber } from '../../utils/format';
 
 export default function ManageUnitsModal({
   isOpen,
@@ -25,32 +20,14 @@ export default function ManageUnitsModal({
 }) {
   const queryClient = useQueryClient();
 
-  // Master units
-  const { data: unitsData } = useQuery({
-    queryKey: ['meta-units'],
-    queryFn: async () => {
-      const res = await api.get('/meta/units');
-      return res.data?.units || [];
-    },
-    staleTime: Infinity,
-  });
-
-  const masterUnits = unitsData || [];
-
   // Working copy of units for this product
   // [{ name, factor, sellingPrice }]
   const [units, setUnits] = useState([]);
   const [newlyAddedUnit, setNewlyAddedUnit] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Form for adding a new unit
-  const [isCustomName, setIsCustomName] = useState(false);
-  const [unitSelectName, setUnitSelectName] = useState('');
-  const [customUnitName, setCustomUnitName] = useState('');
-  // 'baseToNew': 1 [base] = N [new] (factor = 1 / N)
-  // 'newToBase': 1 [new] = N [base] (factor = N)
-  const [direction, setDirection] = useState('baseToNew');
-  const [conversionN, setConversionN] = useState('');
+  const [newUnitName, setNewUnitName] = useState('');
+  const [conversionFactor, setConversionFactor] = useState('1');
   const [newSellingPrice, setNewSellingPrice] = useState('');
 
   const baseUnit = product?.baseUnit?.toLowerCase() || '';
@@ -71,33 +48,12 @@ export default function ManageUnitsModal({
   }, [product, isOpen]);
 
   const resetAddForm = () => {
-    setIsCustomName(false);
-    setUnitSelectName('');
-    setCustomUnitName('');
-    setDirection('baseToNew');
-    setConversionN('');
+    setNewUnitName('');
+    setConversionFactor('1');
     setNewSellingPrice('');
   };
 
-  const effectiveNewUnitName = (
-    isCustomName ? customUnitName : unitSelectName
-  )
-    .trim()
-    .toLowerCase();
-
-  // Helper text calculation
-  const liveHelper = useMemo(() => {
-    if (!effectiveNewUnitName || !conversionN || Number(conversionN) <= 0) {
-      return '';
-    }
-    const n = Number(conversionN);
-    if (direction === 'baseToNew') {
-      const factor = Math.round((1 / n) * 1e8) / 1e8;
-      return `1 ${baseUnit} = ${n} ${effectiveNewUnitName} (1 ${effectiveNewUnitName} = ${factor} ${baseUnit})`;
-    } else {
-      return `1 ${effectiveNewUnitName} = ${n} ${baseUnit}`;
-    }
-  }, [baseUnit, effectiveNewUnitName, conversionN, direction]);
+  const effectiveNewUnitName = newUnitName.trim().toLowerCase();
 
   // Handle adding new unit row to staging
   const handleStageUnit = (e) => {
@@ -109,8 +65,8 @@ export default function ManageUnitsModal({
       return;
     }
 
-    if (effectiveNewUnitName.length > 20) {
-      setErrorMessage('Unit name cannot exceed 20 characters');
+    if (effectiveNewUnitName.length > 50) {
+      setErrorMessage('Unit name cannot exceed 50 characters');
       return;
     }
 
@@ -129,21 +85,17 @@ export default function ManageUnitsModal({
       return;
     }
 
-    const n = Number(conversionN);
-    if (!n || n <= 0) {
-      setErrorMessage('Conversion number must be greater than 0');
+    const factorInput = conversionFactor.trim() ? Number(conversionFactor) : 1;
+    if (!Number.isFinite(factorInput) || factorInput <= 0) {
+      setErrorMessage('Conversion factor must be greater than 0');
       return;
     }
 
-    // Compute factor (stored per base unit)
-    const factor =
-      direction === 'baseToNew'
-        ? Math.round((1 / n) * 1e8) / 1e8
-        : Math.round(n * 1e8) / 1e8;
+    const factor = Math.round(factorInput * 1e8) / 1e8;
 
     const price = newSellingPrice !== '' ? Number(newSellingPrice) : 0;
-    if (price < 0) {
-      setErrorMessage('Selling price cannot be negative');
+    if (!Number.isFinite(price) || price < 0) {
+      setErrorMessage('Selling price must be a non-negative number');
       return;
     }
 
@@ -231,12 +183,12 @@ export default function ManageUnitsModal({
       isOpen={isOpen}
       onClose={onClose}
       title={`Manage Units — ${product.name}`}
-      description="Configure multiple selling and purchasing conversion units for this material."
+      description={`Add custom unit names. Conversions are optional and default to 1 ${baseUnit}.`}
       maxWidth="max-w-xl"
     >
       <div className="space-y-5">
         {errorMessage && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-danger text-xs flex items-start gap-2">
+          <div className="p-3 rounded-lg bg-danger-soft border border-danger/30 text-danger text-xs flex items-start gap-2">
             <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
             <span>{errorMessage}</span>
           </div>
@@ -251,13 +203,13 @@ export default function ManageUnitsModal({
             </span>
           </div>
 
-          <div className="divide-y divide-border rounded-lg border border-border bg-slate-50/50 overflow-hidden">
+          <div className="divide-y divide-border rounded-lg border border-border bg-surface/50 overflow-hidden">
             {units.map((u) => {
               const isBase = u.name.toLowerCase() === baseUnit;
               return (
                 <div
                   key={u.name}
-                  className="flex items-center justify-between p-3 text-xs bg-surface"
+                  className="flex items-center justify-between p-3 text-xs bg-card"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
@@ -287,7 +239,7 @@ export default function ManageUnitsModal({
                         value={u.sellingPrice ?? ''}
                         onChange={(e) => handlePriceEdit(u.name, e.target.value)}
                         placeholder="0.00"
-                        className="w-20 rounded border border-border bg-surface px-2 py-1 text-xs text-left tabular-nums focus:border-primary focus:outline-none"
+                        className="min-h-[44px] w-24 rounded border border-border bg-card px-2 py-1 text-[16px] text-left tabular-nums focus:border-primary focus:outline-none"
                       />
                     </div>
 
@@ -296,7 +248,7 @@ export default function ManageUnitsModal({
                       <button
                         type="button"
                         onClick={() => handleRemoveUnit(u.name)}
-                        className="text-muted hover:text-danger p-1 rounded transition-colors"
+                        className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-muted transition-colors hover:bg-danger-soft hover:text-danger"
                         title="Remove unit"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -314,148 +266,50 @@ export default function ManageUnitsModal({
         {/* Add Unit Section */}
         <form
           onSubmit={handleStageUnit}
-          className="rounded-xl border border-dashed border-border bg-slate-50/70 p-4 space-y-3.5"
+          className="rounded-xl border border-dashed border-border bg-surface/70 p-4 space-y-3"
         >
-          <div className="flex items-center justify-between text-xs font-semibold text-text">
+          <div className="flex items-center text-sm font-semibold text-text">
             <span className="flex items-center gap-1.5">
               <Plus className="h-3.5 w-3.5 text-primary" />
-              <span>Add Conversion Unit</span>
+              <span>Add a unit</span>
             </span>
-            <button
-              type="button"
-              onClick={() => {
-                setIsCustomName(!isCustomName);
-                setErrorMessage('');
-              }}
-              className="text-[11px] text-primary hover:underline font-medium"
-            >
-              {isCustomName ? '← Choose from standard list' : '+ Enter custom unit name'}
-            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {/* Unit Name Input / Select */}
-            <div>
-              <label className="block text-xs font-medium text-text mb-1 text-left">
-                Unit Name <span className="text-danger">*</span>
-              </label>
-              {isCustomName ? (
-                <Input
-                  placeholder="e.g. foot, trolley, brass"
-                  value={customUnitName}
-                  onChange={(e) => setCustomUnitName(e.target.value)}
-                  maxLength={20}
-                  className="text-left py-1.5 text-xs"
-                  required
-                />
-              ) : (
-                <Select
-                  value={unitSelectName}
-                  onChange={(e) => setUnitSelectName(e.target.value)}
-                  placeholder="Select standard unit..."
-                  className="text-left py-1.5 text-xs"
-                >
-                  {masterUnits
-                    .filter(
-                      (m) =>
-                        m.toLowerCase() !== baseUnit &&
-                        !units.some((u) => u.name.toLowerCase() === m.toLowerCase())
-                    )
-                    .map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                </Select>
-              )}
-            </div>
-
-            {/* Selling Price */}
-            <div>
-              <label className="block text-xs font-medium text-text mb-1 text-left">
-                Selling Price (₹) <span className="text-muted text-[11px]">(Optional)</span>
-              </label>
-              <Input
-                type="number"
-                step="any"
-                min="0"
-                placeholder="0.00"
-                value={newSellingPrice}
-                onChange={(e) => setNewSellingPrice(e.target.value)}
-                className="text-left py-1.5 text-xs"
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Input
+              id="new-unit-name"
+              label="Unit name"
+              placeholder="e.g. piece, box, carton"
+              value={newUnitName}
+              onChange={(event) => setNewUnitName(event.target.value)}
+              maxLength={50}
+              required
+            />
+            <Input
+              id="new-unit-factor"
+              label="Factor"
+              type="number"
+              step="any"
+              min="0.00000001"
+              placeholder="1"
+              value={conversionFactor}
+              onChange={(event) => setConversionFactor(event.target.value)}
+            />
+            <Input
+              id="new-unit-price"
+              label="Selling price (optional)"
+              type="number"
+              step="any"
+              min="0"
+              placeholder="0.00"
+              value={newSellingPrice}
+              onChange={(event) => setNewSellingPrice(event.target.value)}
+            />
           </div>
-
-          {/* Conversion Mode Toggle & Input */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="block text-xs font-medium text-text text-left">
-                Conversion Formula <span className="text-danger">*</span>
-              </label>
-              <button
-                type="button"
-                onClick={() =>
-                  setDirection(direction === 'baseToNew' ? 'newToBase' : 'baseToNew')
-                }
-                className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
-              >
-                <ArrowRightLeft className="h-3 w-3" />
-                <span>Switch direction</span>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {direction === 'baseToNew' ? (
-                <>
-                  <span className="text-xs font-semibold text-text whitespace-nowrap">
-                    1 {baseUnit} =
-                  </span>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0.00000001"
-                    placeholder="e.g. 300"
-                    value={conversionN}
-                    onChange={(e) => setConversionN(e.target.value)}
-                    className="text-left py-1.5 text-xs flex-1"
-                    required
-                  />
-                  <span className="text-xs font-semibold text-text capitalize whitespace-nowrap">
-                    {effectiveNewUnitName || 'new unit'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="text-xs font-semibold text-text capitalize whitespace-nowrap">
-                    1 {effectiveNewUnitName || 'new unit'} =
-                  </span>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0.00000001"
-                    placeholder="e.g. 0.02"
-                    value={conversionN}
-                    onChange={(e) => setConversionN(e.target.value)}
-                    className="text-left py-1.5 text-xs flex-1"
-                    required
-                  />
-                  <span className="text-xs font-semibold text-text whitespace-nowrap">
-                    {baseUnit}
-                  </span>
-                </>
-              )}
-            </div>
-
-            {liveHelper && (
-              <div className="p-2 rounded bg-blue-50 border border-blue-200 text-blue-900 text-[11px] flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5 flex-shrink-0 text-blue-600" />
-                <span>
-                  Resulting factor: <strong>{liveHelper}</strong>
-                </span>
-              </div>
-            )}
-          </div>
+          <p className="text-xs text-muted">
+            1 {effectiveNewUnitName || 'new unit'} = {conversionFactor || '1'} {baseUnit}.
+            Leave the factor at 1 if no conversion is needed.
+          </p>
 
           <div className="flex justify-end pt-1">
             <Button
@@ -465,7 +319,7 @@ export default function ManageUnitsModal({
               className="gap-1.5 text-xs"
             >
               <Plus className="h-3.5 w-3.5" />
-              <span>Add to Product Units</span>
+              <span>Add Unit</span>
             </Button>
           </div>
         </form>

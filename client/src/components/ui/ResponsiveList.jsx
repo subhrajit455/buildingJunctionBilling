@@ -19,7 +19,7 @@ export default function ResponsiveList({
 }) {
   if (loading) {
     return (
-      <div className="flex items-center justify-center p-12 bg-surface rounded-lg border border-border">
+      <div className="flex items-center justify-center p-12 bg-card rounded-lg border border-border">
         <Spinner size="lg" className="text-primary" />
       </div>
     );
@@ -54,7 +54,7 @@ export default function ResponsiveList({
               key={key}
               onClick={onRowClick ? () => onRowClick(item) : undefined}
               className={`hover:border-primary/40 transition-colors ${
-                onRowClick ? 'cursor-pointer active:bg-slate-50' : ''
+                onRowClick ? 'cursor-pointer active:bg-primary-light' : ''
               }`}
             >
               <CardBody className="p-3.5 space-y-2">
@@ -75,7 +75,7 @@ export default function ResponsiveList({
                   return (
                     <div
                       key={cIdx}
-                      className="flex items-center justify-between text-xs py-0.5 border-t border-slate-100 first:border-0"
+                      className="flex items-center justify-between text-xs py-0.5 border-t border-border first:border-0"
                     >
                       <span className="text-muted font-medium">{col.header}:</span>
                       <span
@@ -93,9 +93,9 @@ export default function ResponsiveList({
       </div>
 
       {/* Desktop / Tablet Table Layout (>= 768px) */}
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-border bg-surface shadow-xs">
+      <div className="hidden md:block overflow-x-auto rounded-lg border border-border bg-card shadow-xs">
         <table className="w-full text-left text-sm text-text border-collapse">
-          <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase tracking-wider">
+          <thead className="border-b border-border bg-primary-light text-text text-xs font-semibold uppercase tracking-wider">
             <tr>
               {columns.map((col, idx) => {
                 const alignClass = {
@@ -123,7 +123,7 @@ export default function ResponsiveList({
                 <tr
                   key={rowKey}
                   onClick={onRowClick ? () => onRowClick(item) : undefined}
-                  className={`transition-colors hover:bg-slate-50/75 ${
+                  className={`transition-colors hover:bg-card ${
                     onRowClick ? 'cursor-pointer' : ''
                   }`}
                 >

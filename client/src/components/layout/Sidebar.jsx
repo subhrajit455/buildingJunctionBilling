@@ -6,13 +6,14 @@ import {
   Warehouse,
   FileSpreadsheet,
   Receipt,
+  WalletCards,
   BookOpen,
   Settings,
   LogOut,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import logoUrl from '../../assets/logo.png';
+const logoUrl = '/logo-mark.png';
 
 const navItems = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
@@ -20,6 +21,7 @@ const navItems = [
   { name: 'Inventory', path: '/inventory', icon: Warehouse },
   { name: 'Quotations', path: '/quotations', icon: FileSpreadsheet },
   { name: 'Billing', path: '/billing', icon: Receipt },
+  { name: 'Expenses', path: '/expenses', icon: WalletCards },
   { name: 'Ledgers', path: '/ledgers', icon: BookOpen },
   { name: 'Settings', path: '/settings', icon: Settings },
 ];
@@ -46,54 +48,60 @@ export default function Sidebar({ isOpen = false, onClose }) {
     <>
       {/* Backdrop for mobile drawer */}
       <div
-        className={`fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 transition-opacity duration-200 lg:hidden ${
-          isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
+        className={`fixed inset-0 bg-sidebar/60 backdrop-blur-xs z-40 transition-opacity duration-200 lg:hidden ${isOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Drawer on mobile, fixed sidebar on lg+ */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-[80%] max-w-[288px] flex-shrink-0 bg-sidebar text-slate-300 flex flex-col border-r border-slate-800 transition-transform duration-200 ease-in-out lg:static lg:w-64 lg:translate-x-0 ${
-          isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
-        } print:hidden`}
+        className={`fixed inset-y-0 left-0 z-50 w-[80%] max-w-[288px] flex-shrink-0 bg-sidebar text-sidebar-muted flex flex-col border-r border-sidebar-border transition-transform duration-200 ease-in-out lg:static lg:w-64 lg:translate-x-0 ${isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
+          } print:hidden`}
         role="dialog"
         aria-modal="true"
         aria-label="Main Navigation"
       >
         {/* Brand Header */}
-        <div className="flex h-16 items-center justify-between gap-3 px-4 border-b border-slate-800">
+
+        {/* Sidebar Brand Header */}
+        <div className="flex h-[76px] items-center justify-between gap-3 px-4 border-b border-white/10">
+
+          {/* Logo and Brand */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-white p-1 shadow-sm flex-shrink-0">
+
+            {/* Brand Logo */}
+            <div className="flex h-12 w-10 items-center justify-center flex-shrink-0">
               <img
                 src={logoUrl}
-                alt="Sibham Enterprises Logo"
+                alt="Building Junction"
                 className="h-full w-full object-contain"
               />
             </div>
+
+            {/* Brand Name */}
             <div className="min-w-0 flex-1">
-              <span className="text-sm font-bold tracking-tight text-white block truncate">
-                Sibham Enterprises
+              <span className="text-[15px] font-bold tracking-tight text-white block truncate">
+                Building Junction
               </span>
-              {/* <span className="text-[11px] text-slate-400 block -mt-0.5 truncate"> */}
-                <p className="mt-0.5 text-xs text-muted">
-            GSTIN: 19DSCPK9203C1ZX
-          </p>
-              {/* </span> */}
+
+              <span className="text-[9px] font-semibold tracking-[1.5px] text-[#D2B66F] block mt-1">
+                BUSINESS MANAGEMENT
+              </span>
             </div>
           </div>
 
-          {/* Close button for mobile drawer */}
+          {/* Mobile Close Button */}
           <button
             type="button"
             onClick={onClose}
-            className="lg:hidden rounded-lg p-2 text-slate-400 hover:text-white hover:bg-slate-800 transition-colors flex-shrink-0"
+            className="lg:hidden flex-shrink-0 rounded-lg p-2 text-slate-300 hover:text-white hover:bg-white/10 transition-colors focus:outline-none focus:ring-2 focus:ring-[#C9A34E]"
             aria-label="Close navigation menu"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
+
 
         {/* Navigation Links */}
         <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
@@ -105,10 +113,9 @@ export default function Sidebar({ isOpen = false, onClose }) {
                 to={item.path}
                 onClick={onClose}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition-colors min-h-[44px] ${
-                    isActive
-                      ? 'bg-sidebar-accent text-sidebar font-semibold shadow-sm'
-                      : 'text-slate-400 hover:bg-slate-800 hover:text-white'
+                  `flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition-colors min-h-[44px] ${isActive
+                    ? 'border-l-[3px] border-primary-accent bg-primary-light text-sidebar font-semibold shadow-sm'
+                    : 'border-l-[3px] border-transparent text-sidebar-muted hover:bg-card/10 hover:text-card'
                   }`
                 }
               >
@@ -120,14 +127,14 @@ export default function Sidebar({ isOpen = false, onClose }) {
         </nav>
 
         {/* Logout Footer Button */}
-        <div className="p-3 border-t border-slate-800 print:hidden no-print pb-safe">
+        <div className="p-3 border-t border-sidebar-border print:hidden no-print pb-safe">
           <button
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="w-full flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors group cursor-pointer min-h-[44px]"
+            className="w-full flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-sidebar-muted hover:bg-danger/20 hover:text-card transition-colors group cursor-pointer min-h-[44px] focus:outline-none focus:ring-2 focus:ring-primary"
           >
-            <LogOut className="h-5 w-5 flex-shrink-0 text-slate-400 group-hover:text-red-400" />
+            <LogOut className="h-5 w-5 flex-shrink-0 text-sidebar-muted group-hover:text-card" />
             <span>{loggingOut ? 'Logging out...' : 'Logout'}</span>
           </button>
         </div>

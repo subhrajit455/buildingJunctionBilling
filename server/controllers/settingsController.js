@@ -9,7 +9,7 @@ const getSettings = async (req, res, next) => {
     let settings = await Settings.findOne().lean();
     if (!settings) {
       settings = await Settings.create({
-        businessName: 'Construction Store',
+        businessName: 'Building Junction',
         gstin: '',
         state: '',
         address: '',

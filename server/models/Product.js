@@ -7,11 +7,12 @@ const unitSchema = new mongoose.Schema(
       required: [true, 'Unit name is required'],
       trim: true,
       lowercase: true,
-      maxlength: [20, 'Unit name cannot exceed 20 characters'],
+      maxlength: [50, 'Unit name cannot exceed 50 characters'],
     },
     factor: {
       type: Number,
       required: [true, 'Conversion factor is required'],
+      default: 1,
       min: [0.00000001, 'Factor must be greater than 0'],
     },
     sellingPrice: {
@@ -53,6 +54,7 @@ const productSchema = new mongoose.Schema(
       required: [true, 'Base unit is required'],
       trim: true,
       lowercase: true,
+      maxlength: [50, 'Base unit cannot exceed 50 characters'],
     },
     units: {
       type: [unitSchema],

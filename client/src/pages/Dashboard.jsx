@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   Truck,
   CreditCard,
+  WalletCards,
   Plus,
   Users,
   Building2,
@@ -26,7 +27,7 @@ import Card, { CardHeader, CardBody } from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Spinner from '../components/ui/Spinner';
 import EmptyState from '../components/ui/EmptyState';
-import logoUrl from '../assets/logo.png';
+const logoUrl = '/logo-mark.png';
 import {
   TableWrapper,
   TableHead,
@@ -35,9 +36,104 @@ import {
   TableHeader,
   TableCell,
 } from '../components/ui/Table';
+const loadDashboardCharts = () => import('../components/dashboard/DashboardVisualizations');
+const RevenueTrendChart = lazy(() =>
+  loadDashboardCharts().then((module) => ({ default: module.RevenueTrendChart }))
+);
+const PaymentCollectionChart = lazy(() =>
+  loadDashboardCharts().then((module) => ({ default: module.PaymentCollectionChart }))
+);
+const FinancialComparisonChart = lazy(() =>
+  loadDashboardCharts().then((module) => ({ default: module.FinancialComparisonChart }))
+);
+const InventoryHealthChart = lazy(() =>
+  loadDashboardCharts().then((module) => ({ default: module.InventoryHealthChart }))
+);
+
+const DATE_RANGES = [
+  { value: '7d', label: '7 days' },
+  { value: '30d', label: '30 days' },
+  { value: '6m', label: '6 months' },
+  { value: '12m', label: '12 months' },
+];
+
+function DashboardChartCard({
+  title,
+  description,
+  actions,
+  isLoading,
+  isError,
+  error,
+  onRetry,
+  children,
+  className = '',
+}) {
+  return (
+    <Card className={className}>
+      <CardHeader className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div>
+          <h2 className="text-sm font-semibold text-text sm:text-base">{title}</h2>
+          {description && <p className="mt-1 text-xs text-muted">{description}</p>}
+        </div>
+        {actions}
+      </CardHeader>
+      <CardBody className="p-4 pt-0 sm:p-5 sm:pt-0">
+        {isLoading ? (
+          <ChartLoadingState />
+        ) : isError ? (
+          <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-center">
+            <p className="max-w-md text-sm text-danger">
+              {error?.response?.data?.message ||
+                error?.message ||
+                'Unable to load dashboard analytics.'}
+            </p>
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              Retry
+            </Button>
+          </div>
+        ) : (
+          children
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+function ChartLoadingState() {
+  return (
+    <div className="flex h-64 items-center justify-center text-sm text-muted" role="status">
+      Loading chart...
+    </div>
+  );
+}
+
+function InsightCard({ icon: Icon, label, value, isCount = false, hint, onClick }) {
+  return (
+    <Card className="h-full transition-shadow hover:shadow-md">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex h-full min-h-28 w-full items-center gap-3 rounded-lg p-4 text-left transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+          <Icon className="h-5 w-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-medium text-muted">{label}</span>
+          <span className="mt-1 block truncate text-base font-bold tabular-nums text-text">
+            {isCount ? value : formatCurrency(value)}
+          </span>
+          <span className="mt-1 block text-[11px] text-muted">{hint}</span>
+        </span>
+        <ArrowRight className="h-4 w-4 shrink-0 text-muted" />
+      </button>
+    </Card>
+  );
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const [dateRange, setDateRange] = useState('12m');
 
   const {
     data: dashboardData,
@@ -54,6 +150,19 @@ export default function Dashboard() {
     refetchInterval: 30000, // refresh every 30 seconds
   });
 
+  const analyticsQuery = useQuery({
+    queryKey: ['dashboard-analytics', dateRange],
+    queryFn: async () => {
+      const res = await api.get('/dashboard/analytics', { params: { range: dateRange } });
+      if (!res.data?.data) {
+        throw new Error('Dashboard analytics response is missing data');
+      }
+      return res.data.data;
+    },
+    enabled: !isLoading && !isError,
+    refetchInterval: 30000,
+  });
+
   if (isLoading) {
     return (
       <div className="flex h-96 items-center justify-center">
@@ -65,7 +174,7 @@ export default function Dashboard() {
   if (isError) {
     return (
       <div className="p-8 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-danger mb-3">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger-soft text-danger mb-3">
           <AlertCircle className="h-6 w-6" />
         </div>
         <p className="text-sm font-semibold text-danger">
@@ -83,20 +192,20 @@ export default function Dashboard() {
 
   return (
     <div className="space-y-6">
-      {/* Brand Header Banner with Logo & Sibham Enterprises */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-xl border border-border bg-gradient-to-r from-surface via-slate-50 to-orange-50/20 p-5 shadow-sm">
+      {/* Brand Header Banner */}
+      <div className="flex flex-col gap-4 rounded-xl border border-border border-l-4 border-l-primary-accent bg-card p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-white p-2 shadow-sm border border-slate-200/80 flex-shrink-0">
+          <div className="flex h-16 w-12 items-center justify-center rounded-xl border border-primary bg-card p-0.5 shadow-sm flex-shrink-0">
             <img
               src={logoUrl}
-              alt="Sibham Enterprises Logo"
+              alt="Building Junction logo"
               className="h-full w-full object-contain"
             />
           </div>
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-extrabold tracking-tight text-text">
-                Sibham Enterprises
+                Building Junction
               </h1>
               <Badge variant="warning" size="sm" className="font-semibold uppercase tracking-wider text-[10px]">
                 Business Control Center
@@ -137,7 +246,7 @@ export default function Dashboard() {
               <span className="text-xs font-semibold uppercase tracking-wider text-muted">
                 Total Orders
               </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-light text-primary">
                 <ShoppingBag className="h-5 w-5" />
               </div>
             </div>
@@ -159,8 +268,8 @@ export default function Dashboard() {
               <span className="text-xs font-semibold uppercase tracking-wider text-muted">
                 Total Revenue
               </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-50 text-sidebar-accent">
-                <TrendingUp className="h-5 w-5 text-amber-600" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-warning-soft text-primary">
+                <TrendingUp className="h-5 w-5 text-warning" />
               </div>
             </div>
             <div className="mt-3">
@@ -181,17 +290,17 @@ export default function Dashboard() {
               <span className="text-xs font-semibold uppercase tracking-wider text-muted">
                 Total Collected
               </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary-light text-primary">
                 <CheckCircle2 className="h-5 w-5" />
               </div>
             </div>
             <div className="mt-3">
-              <span className="text-2xl font-bold tracking-tight text-emerald-600 tabular-nums">
+              <span className="text-2xl font-bold tracking-tight text-primary tabular-nums">
                 {formatCurrency(stats.totalCollected || 0)}
               </span>
             </div>
             <div className="mt-1">
-              <span className="text-xs text-muted">Payment received from customers</span>
+              <span className="text-xs text-muted">Customer-ledger receipts, including held advances</span>
             </div>
           </CardBody>
         </Card>
@@ -206,8 +315,8 @@ export default function Dashboard() {
               <div
                 className={`flex h-9 w-9 items-center justify-center rounded-lg ${
                   (stats.totalDue || 0) > 0
-                    ? 'bg-red-50 text-red-600'
-                    : 'bg-slate-100 text-slate-500'
+                    ? 'bg-danger-soft text-danger'
+                    : 'bg-surface text-muted'
                 }`}
               >
                 <Clock className="h-5 w-5" />
@@ -216,7 +325,7 @@ export default function Dashboard() {
             <div className="mt-3">
               <span
                 className={`text-2xl font-bold tracking-tight tabular-nums ${
-                  (stats.totalDue || 0) > 0 ? 'text-red-600' : 'text-text'
+                  (stats.totalDue || 0) > 0 ? 'text-danger' : 'text-text'
                 }`}
               >
                 {formatCurrency(stats.totalDue || 0)}
@@ -225,7 +334,7 @@ export default function Dashboard() {
             <div className="mt-1 flex items-center justify-between text-xs text-muted">
               <span>Outstanding customer dues</span>
               {(stats.totalCustomerAdvance || 0) > 0 && (
-                <span className="text-emerald-700 font-semibold text-[11px] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                <span className="text-primary font-semibold text-[11px] bg-primary-light px-1.5 py-0.5 rounded border border-primary/30">
                   {formatCurrency(stats.totalCustomerAdvance)} advance held
                 </span>
               )}
@@ -234,98 +343,185 @@ export default function Dashboard() {
         </Card>
       </div>
 
-      {/* Secondary Operational Metrics */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Inventory Valuation */}
+      {/* Financial Analytics */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <DashboardChartCard
+          title="Monthly Revenue Trend"
+          description="Invoice revenue by invoice date; cancelled or deleted invoices are excluded."
+          isLoading={analyticsQuery.isLoading}
+          isError={analyticsQuery.isError}
+          error={analyticsQuery.error}
+          onRetry={() => analyticsQuery.refetch()}
+          className="lg:col-span-2"
+          actions={
+            <div className="flex flex-wrap gap-1" role="group" aria-label="Revenue date range">
+              {DATE_RANGES.map((range) => (
+                <button
+                  key={range.value}
+                  type="button"
+                  aria-pressed={dateRange === range.value}
+                  onClick={() => setDateRange(range.value)}
+                  className={`min-h-[44px] rounded-md px-2.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-primary ${
+                    dateRange === range.value
+                      ? 'bg-primary text-on-primary'
+                      : 'text-muted hover:bg-surface hover:text-text'
+                  }`}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          <Suspense fallback={<ChartLoadingState />}>
+            <RevenueTrendChart data={analyticsQuery.data?.revenueTrend || []} />
+          </Suspense>
+        </DashboardChartCard>
+
+        <DashboardChartCard
+          title="Payment Collection"
+          description="Customer-ledger receipts applied to balances; held advances are excluded."
+          isLoading={false}
+          isError={false}
+        >
+          <Suspense fallback={<ChartLoadingState />}>
+            <PaymentCollectionChart
+              collected={stats.collectedSales}
+              outstanding={stats.totalDue}
+            />
+          </Suspense>
+        </DashboardChartCard>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <DashboardChartCard
+          title="Financial Performance Comparison"
+          description="Sales revenue, procurement spend, and active expenses for the selected period."
+          isLoading={analyticsQuery.isLoading}
+          isError={analyticsQuery.isError}
+          error={analyticsQuery.error}
+          onRetry={() => analyticsQuery.refetch()}
+        >
+          <Suspense fallback={<ChartLoadingState />}>
+            <FinancialComparisonChart
+              data={analyticsQuery.data?.financialComparison || []}
+            />
+          </Suspense>
+        </DashboardChartCard>
+
+        <DashboardChartCard
+          title="Inventory Health"
+          description="Active products classified by current stock and minimum stock level."
+          isLoading={false}
+          isError={false}
+        >
+          <Suspense fallback={<ChartLoadingState />}>
+            <InventoryHealthChart summary={stats.inventoryHealth} />
+          </Suspense>
+        </DashboardChartCard>
+      </div>
+
+      {/* Business Insights */}
+      <section aria-labelledby="business-insights-title" className="space-y-3">
+        <div>
+          <h2 id="business-insights-title" className="text-base font-semibold text-text">
+            Business Insights
+          </h2>
+          <p className="mt-0.5 text-xs text-muted">
+            Select an item to open its related records.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <InsightCard
+            icon={CreditCard}
+            label="Outstanding Customer Payments"
+            value={stats.totalDue || 0}
+            hint="View customer ledgers"
+            onClick={() => navigate('/ledgers')}
+          />
+          <InsightCard
+            icon={Truck}
+            label="Supplier Payables"
+            value={stats.totalSupplierDue ?? stats.totalPurchaseDue ?? 0}
+            hint="View purchase records"
+            onClick={() => navigate('/purchases')}
+          />
+          <InsightCard
+            icon={WalletCards}
+            label="Customer Advances"
+            value={stats.totalCustomerAdvance || 0}
+            hint="Customer credit balances"
+            onClick={() => navigate('/ledgers')}
+          />
+          <InsightCard
+            icon={WalletCards}
+            label="Supplier Advances"
+            value={stats.totalSupplierAdvance || 0}
+            hint="Supplier credit balances"
+            onClick={() => navigate('/purchases')}
+          />
+          <InsightCard
+            icon={AlertTriangle}
+            label="Low Stock Alerts"
+            value={`${stats.lowStockCount || 0} items`}
+            isCount
+            hint="Review inventory"
+            onClick={() => navigate('/inventory')}
+          />
+        </div>
+      </section>
+
+      {/* Operational Metrics */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
           <CardBody className="p-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 flex-shrink-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
                 <Warehouse className="h-5 w-5" />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-muted">Stock Valuation</p>
-                <p className="text-lg font-bold text-text tabular-nums">
+                <p className="text-lg font-bold tabular-nums text-text">
                   {formatCurrency(stats.inventoryValuation || 0)}
                 </p>
               </div>
             </div>
           </CardBody>
         </Card>
-
-        {/* Low Stock Items */}
         <Card>
           <CardBody className="p-4">
             <div className="flex items-center gap-3">
-              <div
-                className={`flex h-10 w-10 items-center justify-center rounded-lg flex-shrink-0 ${
-                  (stats.lowStockCount || 0) > 0
-                    ? 'bg-amber-100 text-amber-700'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-muted">Low Stock Alerts</p>
-                <div className="flex items-center gap-2">
-                  <p className="text-lg font-bold text-text tabular-nums">
-                    {stats.lowStockCount || 0} items
-                  </p>
-                  {(stats.lowStockCount || 0) > 0 && (
-                    <Badge variant="warning" size="sm">
-                      Reorder
-                    </Badge>
-                  )}
-                </div>
-              </div>
-            </div>
-          </CardBody>
-        </Card>
-
-        {/* Total Purchases (Procurement) */}
-        <Card>
-          <CardBody className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-cyan-50 text-cyan-600 flex-shrink-0">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
                 <Truck className="h-5 w-5" />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0">
                 <p className="text-xs font-medium text-muted">Procurement Spend</p>
-                <p className="text-lg font-bold text-text tabular-nums">
+                <p className="text-lg font-bold tabular-nums text-text">
                   {formatCurrency(stats.totalPurchaseSpend || 0)}
                 </p>
               </div>
             </div>
           </CardBody>
         </Card>
-
-        {/* Supplier Payables */}
         <Card>
-          <CardBody className="p-4">
+          <button
+            type="button"
+            onClick={() => navigate('/expenses')}
+            className="min-h-full w-full rounded-lg p-4 text-left transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 text-orange-600 flex-shrink-0">
-                <CreditCard className="h-5 w-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-light text-primary">
+                <WalletCards className="h-5 w-5" />
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-muted">Supplier Payables</p>
-                <p
-                  className={`text-lg font-bold tabular-nums ${
-                    ((stats.totalSupplierDue ?? stats.totalPurchaseDue) || 0) > 0 ? 'text-orange-600' : 'text-text'
-                  }`}
-                >
-                  {formatCurrency((stats.totalSupplierDue ?? stats.totalPurchaseDue) || 0)}
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-muted">Other Expenses</p>
+                <p className="text-lg font-bold tabular-nums text-text">
+                  {formatCurrency(stats.totalExpenses || 0)}
                 </p>
-                {(stats.totalSupplierAdvance || 0) > 0 && (
-                  <div className="mt-1">
-                    <span className="text-emerald-700 font-semibold text-[11px] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                      {formatCurrency(stats.totalSupplierAdvance)} advance held
-                    </span>
-                  </div>
-                )}
               </div>
+              <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-muted" />
             </div>
-          </CardBody>
+          </button>
         </Card>
       </div>
 
@@ -333,10 +529,10 @@ export default function Dashboard() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div
           onClick={() => navigate('/inventory')}
-          className="flex items-center justify-between rounded border border-border bg-surface p-4 hover:border-slate-300 hover:bg-slate-50 transition cursor-pointer"
+          className="flex items-center justify-between rounded border border-border bg-card p-4 hover:border-border hover:bg-surface transition cursor-pointer"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded bg-slate-100 text-slate-700">
+            <div className="flex h-8 w-8 items-center justify-center rounded bg-surface text-text">
               <Package className="h-4 w-4" />
             </div>
             <div>
@@ -351,10 +547,10 @@ export default function Dashboard() {
 
         <div
           onClick={() => navigate('/ledgers')}
-          className="flex items-center justify-between rounded border border-border bg-surface p-4 hover:border-slate-300 hover:bg-slate-50 transition cursor-pointer"
+          className="flex items-center justify-between rounded border border-border bg-card p-4 hover:border-border hover:bg-surface transition cursor-pointer"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded bg-slate-100 text-slate-700">
+            <div className="flex h-8 w-8 items-center justify-center rounded bg-surface text-text">
               <Users className="h-4 w-4" />
             </div>
             <div>
@@ -369,10 +565,10 @@ export default function Dashboard() {
 
         <div
           onClick={() => navigate('/purchases')}
-          className="flex items-center justify-between rounded border border-border bg-surface p-4 hover:border-slate-300 hover:bg-slate-50 transition cursor-pointer"
+          className="flex items-center justify-between rounded border border-border bg-card p-4 hover:border-border hover:bg-surface transition cursor-pointer"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded bg-slate-100 text-slate-700">
+            <div className="flex h-8 w-8 items-center justify-center rounded bg-surface text-text">
               <Building2 className="h-4 w-4" />
             </div>
             <div>
@@ -450,7 +646,7 @@ export default function Dashboard() {
                     <TableRow
                       key={sale._id}
                       onClick={() => navigate(`/billing/${sale._id}`)}
-                      className="cursor-pointer hover:bg-slate-50 transition-colors"
+                      className="cursor-pointer hover:bg-surface transition-colors"
                     >
                       <TableCell className="font-semibold text-primary">
                         {sale.invoiceNo}
@@ -471,11 +667,11 @@ export default function Dashboard() {
                       <TableCell className="text-right font-semibold tabular-nums text-text">
                         {formatCurrency(grandTotal)}
                       </TableCell>
-                      <TableCell className="text-right font-medium tabular-nums text-emerald-600">
+                      <TableCell className="text-right font-medium tabular-nums text-primary">
                         {formatCurrency(paid)}
                       </TableCell>
                       <TableCell className="text-right font-semibold tabular-nums">
-                        <span className={due > 0 ? 'text-danger' : 'text-slate-400'}>
+                        <span className={due > 0 ? 'text-danger' : 'text-muted'}>
                           {formatCurrency(due)}
                         </span>
                       </TableCell>
@@ -496,7 +692,7 @@ export default function Dashboard() {
                             e.stopPropagation();
                             navigate(`/billing/${sale._id}`);
                           }}
-                          className="h-9 w-9 sm:h-8 sm:w-8 p-0 min-h-0 inline-flex items-center justify-center text-slate-500 hover:text-primary"
+                          className="h-9 w-9 sm:h-8 sm:w-8 p-0 min-h-0 inline-flex items-center justify-center text-muted hover:text-primary"
                           aria-label={`View invoice ${sale.invoiceNo}`}
                         >
                           <Eye className="h-5 w-5 sm:h-4 sm:w-4" />

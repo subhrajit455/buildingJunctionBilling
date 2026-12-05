@@ -3,13 +3,12 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Warehouse,
-  Sliders,
+  ArrowUpDown,
   Check,
   AlertTriangle,
   AlertCircle,
   Save,
   Search,
-  Scale,
   Archive,
   ArchiveRestore,
 } from 'lucide-react';
@@ -27,7 +26,6 @@ import Toast from '../components/ui/Toast';
 import Card, { CardBody } from '../components/ui/Card';
 import ResponsiveList from '../components/ui/ResponsiveList';
 import Pagination from '../components/ui/Pagination';
-import ManageUnitsModal from '../components/products/ManageUnitsModal';
 
 export default function Inventory() {
   const queryClient = useQueryClient();
@@ -36,7 +34,6 @@ export default function Inventory() {
 
   // Adjust Modal State
   const [adjustingProduct, setAdjustingProduct] = useState(null);
-  const [managingUnitsProduct, setManagingUnitsProduct] = useState(null);
   const [newQuantity, setNewQuantity] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjustError, setAdjustError] = useState('');
@@ -230,9 +227,8 @@ export default function Inventory() {
       {
         header: 'Product',
         accessor: (product) => (
-          <div>
+          <div className="min-w-[180px]">
             <span className="font-semibold text-text">{product.name}</span>
-            <span className="block text-xs font-normal text-muted">{product.category}</span>
           </div>
         ),
       },
@@ -259,22 +255,8 @@ export default function Inventory() {
         ),
       },
       {
-        header: 'Last Purchase Rate',
-        align: 'right',
-        isNumeric: true,
-        accessor: (product) =>
-          product.lastPurchaseRate > 0 ? (
-            <span className="text-text font-medium tabular-nums">
-              {formatCurrency(product.lastPurchaseRate)}
-              <span className="block text-[11px] text-muted font-normal">per {product.baseUnit}</span>
-            </span>
-          ) : (
-            '—'
-          ),
-      },
-      {
         header: 'Selling Prices',
-        className: 'min-w-[280px]',
+        className: 'min-w-[240px]',
         accessor: (product) => {
           const units = product.units || [];
           return (
@@ -288,7 +270,7 @@ export default function Inventory() {
                 return (
                   <div
                     key={u.name}
-                    className="flex items-center gap-1.5 rounded border border-border bg-slate-50 px-2 py-1 text-xs"
+                    className="flex items-center gap-1.5 rounded border border-border bg-surface px-2 py-1.5 text-xs"
                   >
                     <span className="font-medium text-text">{u.name}: ₹</span>
                     <input
@@ -298,7 +280,7 @@ export default function Inventory() {
                       value={currentVal}
                       onChange={(e) => handlePriceChange(product._id, u.name, e.target.value)}
                       placeholder="0.00"
-                      className="w-20 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-left text-xs tabular-nums text-text focus:border-primary focus:outline-none"
+                      className="min-h-[40px] w-20 rounded border border-border bg-card px-1.5 py-1 text-left text-base tabular-nums text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                   </div>
                 );
@@ -310,7 +292,7 @@ export default function Inventory() {
                 size="sm"
                 onClick={() => handleSavePrices(product)}
                 loading={savingRowId === product._id}
-                className="h-7 text-xs px-2.5 gap-1"
+                className="min-h-[40px] text-xs px-2.5 gap-1"
                 title="Save unit prices"
               >
                 <Save className="h-3 w-3" />
@@ -340,21 +322,11 @@ export default function Inventory() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setManagingUnitsProduct(product)}
-              className="gap-1 text-xs px-2"
-              title="Manage selling & conversion units"
-            >
-              <Scale className="h-3.5 w-3.5 text-primary" />
-              <span>Units</span>
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
               onClick={() => handleOpenAdjust(product)}
               className="gap-1 text-xs px-2"
               title="Adjust stock"
             >
-              <Sliders className="h-3.5 w-3.5" />
+              <ArrowUpDown className="h-3.5 w-3.5" />
               <span>Adjust</span>
             </Button>
             <Button
@@ -406,7 +378,6 @@ export default function Inventory() {
           <div className="flex items-start justify-between gap-2">
             <div>
               <span className="font-bold text-sm text-text block">{product.name}</span>
-              <span className="text-xs text-muted">{product.category}</span>
             </div>
             {isOut ? (
               <Badge variant="danger" size="sm">Out of stock</Badge>
@@ -418,7 +389,7 @@ export default function Inventory() {
           </div>
 
           {/* Stock & Cost info */}
-          <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-slate-100 tabular-nums">
+          <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-border tabular-nums">
             <div>
               <span className="text-muted block text-[11px]">Current Stock</span>
               <span className="font-bold text-sm text-text">
@@ -450,7 +421,7 @@ export default function Inventory() {
                 return (
                   <div
                     key={u.name}
-                    className="flex items-center gap-1 rounded border border-border bg-slate-50 px-2 py-1 text-xs"
+                    className="flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-xs"
                   >
                     <span className="font-medium text-text">{u.name}: ₹</span>
                     <input
@@ -460,7 +431,7 @@ export default function Inventory() {
                       value={currentVal}
                       onChange={(e) => handlePriceChange(product._id, u.name, e.target.value)}
                       placeholder="0.00"
-                      className="w-20 rounded border border-slate-300 bg-white px-1.5 py-1 text-left text-xs tabular-nums text-text focus:border-primary focus:outline-none min-h-[36px]"
+                      className="w-20 rounded border border-border bg-card px-1.5 py-1 text-left text-base tabular-nums text-text focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary min-h-[44px]"
                     />
                   </div>
                 );
@@ -472,7 +443,7 @@ export default function Inventory() {
                 size="sm"
                 onClick={() => handleSavePrices(product)}
                 loading={savingRowId === product._id}
-                className="text-xs px-3 min-h-[36px] gap-1"
+                className="text-xs px-3 min-h-[44px] gap-1"
               >
                 <Save className="h-3 w-3" />
                 <span>Save</span>
@@ -481,17 +452,7 @@ export default function Inventory() {
           </div>
 
           {/* Card Action Buttons */}
-          <div className="flex items-center gap-2 pt-1 border-t border-slate-100 flex-wrap">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setManagingUnitsProduct(product)}
-              className="flex-1 gap-1.5 text-xs min-h-[44px]"
-            >
-              <Scale className="h-4 w-4 text-primary" />
-              <span>Units</span>
-            </Button>
+          <div className="flex items-center gap-2 pt-1 border-t border-border flex-wrap">
             <Button
               type="button"
               variant="secondary"
@@ -499,7 +460,7 @@ export default function Inventory() {
               onClick={() => handleOpenAdjust(product)}
               className="flex-1 gap-1.5 text-xs min-h-[44px]"
             >
-              <Sliders className="h-4 w-4" />
+              <ArrowUpDown className="h-4 w-4" />
               <span>Adjust</span>
             </Button>
             <Button
@@ -549,8 +510,8 @@ export default function Inventory() {
 
       {/* Header */}
       <PageHeader
-        title="Inventory &amp; Stock Valuation"
-        description="Real-time stock balances, weighted average acquisition costs (ex. GST), and unit selling prices."
+        title="Inventory"
+        description="View current stock, average cost and selling prices."
       />
 
       {/* Search, Status & Sorting Filter Bar */}
@@ -558,7 +519,7 @@ export default function Inventory() {
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto flex-1 flex-wrap">
           <div className="w-full sm:max-w-xs">
             <Input
-              placeholder="Search inventory by product or HSN..."
+              placeholder="Search products or HSN..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               rightElement={<Search className="h-4 w-4 text-muted" />}
@@ -608,10 +569,10 @@ export default function Inventory() {
 
       {/* Content States */}
       {isError ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-red-200 bg-red-50 p-8 sm:p-12 text-center shadow-xs">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-danger/30 bg-danger-soft p-8 sm:p-12 text-center shadow-xs">
           <AlertTriangle className="h-8 w-8 text-danger mb-2" />
           <h3 className="text-base font-semibold text-danger">Failed to load inventory</h3>
-          <p className="mt-1 text-xs sm:text-sm text-slate-600">
+          <p className="mt-1 text-xs sm:text-sm text-muted">
             {error?.response?.data?.message || error?.message || 'An error occurred'}
           </p>
           <Button variant="secondary" size="sm" onClick={() => refetch()} className="mt-4 min-h-[44px]">
@@ -619,11 +580,11 @@ export default function Inventory() {
           </Button>
         </div>
       ) : inventoryItems.length === 0 && !isLoading ? (
-        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-surface p-12 text-center shadow-xs">
+        <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card p-12 text-center shadow-xs">
           <Warehouse className="h-10 w-10 text-muted mb-3" />
           <h3 className="text-base font-semibold text-text">No inventory items found</h3>
           <p className="mt-1 text-sm text-muted">
-            Add products or create purchase orders to build inventory stock.
+            Add products or record purchases to build inventory stock.
           </p>
         </div>
       ) : (
@@ -656,13 +617,13 @@ export default function Inventory() {
         >
           <form onSubmit={handleConfirmAdjust} className="space-y-4">
             {adjustError && (
-              <div className="rounded border border-red-200 bg-red-50 p-2.5 text-xs text-danger font-medium flex items-start gap-1.5">
+              <div className="rounded border border-danger/30 bg-danger-soft p-2.5 text-xs text-danger font-medium flex items-start gap-1.5">
                 <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                 <span>{adjustError}</span>
               </div>
             )}
 
-            <div className="rounded border border-border bg-slate-50 p-3 text-xs text-muted">
+            <div className="rounded border border-border bg-surface p-3 text-xs text-muted">
               Current recorded inventory:{' '}
               <span className="font-bold text-text tabular-nums">
                 {adjustingProduct.currentStock} {adjustingProduct.baseUnit}
@@ -682,7 +643,7 @@ export default function Inventory() {
 
             <Input
               label="Reason for Adjustment"
-              placeholder="e.g. Broken bags during unloading / monthly audit"
+              placeholder="e.g. Stock count correction or damaged items"
               value={adjustReason}
               onChange={(e) => setAdjustReason(e.target.value)}
               required
@@ -709,14 +670,6 @@ export default function Inventory() {
         </Modal>
       )}
 
-      {/* Manage Units Modal */}
-      {managingUnitsProduct && (
-        <ManageUnitsModal
-          isOpen={!!managingUnitsProduct}
-          onClose={() => setManagingUnitsProduct(null)}
-          product={managingUnitsProduct}
-        />
-      )}
     </div>
   );
 }

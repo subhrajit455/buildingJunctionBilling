@@ -137,12 +137,12 @@ export default function CustomerModal({
       isOpen={isOpen}
       onClose={handleClose}
       title="Add Customer"
-      description="Add a new customer profile for GST billing and ledger tracking."
+      description="Add a customer profile for invoicing and account tracking."
       maxWidth="max-w-lg"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {serverError && (
-          <div className="flex items-start gap-2.5 rounded border border-red-200 bg-red-50 p-3 text-sm text-danger">
+          <div className="flex items-start gap-2.5 rounded border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
             <AlertCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
             <span>{serverError}</span>
           </div>
@@ -150,7 +150,7 @@ export default function CustomerModal({
 
         <Input
           label="Customer / Business Name"
-          placeholder="e.g. Acme Builders, John Doe"
+          placeholder="e.g. Acme Ltd, Alex Morgan"
           value={name}
           onChange={(e) => {
             setName(e.target.value);
@@ -200,12 +200,12 @@ export default function CustomerModal({
 
         <div>
           <label className="block text-sm font-medium text-text mb-1">
-            Site / Billing Address (Optional)
+            Billing Address (Optional)
           </label>
           <textarea
             rows={2}
-            className="w-full rounded border border-border bg-surface px-3 py-2 text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
-            placeholder="e.g. Plot 42, Sector 9, Pune, Maharashtra"
+            className="w-full rounded border border-border bg-card px-3 py-2 text-sm text-text placeholder-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary transition-colors"
+            placeholder="e.g. 42 Market Street, City"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />

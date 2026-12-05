@@ -139,10 +139,13 @@ export default function Billing() {
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="font-semibold text-primary">{inv.invoiceNo}</span>
             {inv.isHistorical && (
-              <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap">
+              <span className="text-[10px] font-medium text-warning-foreground bg-warning-soft border border-warning/30 rounded px-1.5 py-0.5 whitespace-nowrap">
                 Past Record
               </span>
             )}
+            <Badge variant={(inv.stockMode || 'STOCK') === 'STOCK' ? 'success' : 'info'} size="sm">
+              {(inv.stockMode || 'STOCK') === 'STOCK' ? 'Stock' : 'No stock'}
+            </Badge>
             {inv.billAttachment?.fileUrl && (
               <button
                 type="button"
@@ -153,7 +156,7 @@ export default function Billing() {
                     invoiceNo: inv.invoiceNo,
                   });
                 }}
-                className="inline-flex items-center gap-0.5 text-primary hover:text-primary-hover bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded px-1.5 py-0.5 text-[11px] font-medium transition cursor-pointer"
+                className="inline-flex items-center gap-0.5 text-primary hover:text-primary-hover bg-warning-soft hover:bg-warning-soft border border-warning/30 rounded px-1.5 py-0.5 text-[11px] font-medium transition cursor-pointer"
                 title="View attached original bill"
               >
                 <Paperclip className="h-3 w-3" />
@@ -197,7 +200,7 @@ export default function Billing() {
         align: 'right',
         isNumeric: true,
         accessor: (inv) => (
-          <span className={`font-bold tabular-nums ${inv.dueAmount > 0 ? 'text-danger' : 'text-slate-500'}`}>
+          <span className={`font-bold tabular-nums ${inv.dueAmount > 0 ? 'text-danger' : 'text-muted'}`}>
             {formatCurrency(inv.dueAmount)}
           </span>
         ),
@@ -234,10 +237,13 @@ export default function Billing() {
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-bold text-sm text-primary block">{inv.invoiceNo}</span>
                 {inv.isHistorical && (
-                  <span className="text-[10px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">
+                  <span className="text-[10px] font-medium text-warning-foreground bg-warning-soft border border-warning/30 rounded px-1.5 py-0.5">
                     Past Record
                   </span>
                 )}
+                <Badge variant={(inv.stockMode || 'STOCK') === 'STOCK' ? 'success' : 'info'} size="sm">
+                  {(inv.stockMode || 'STOCK') === 'STOCK' ? 'Stock' : 'No stock'}
+                </Badge>
                 {inv.billAttachment?.fileUrl && (
                   <button
                     type="button"
@@ -248,7 +254,7 @@ export default function Billing() {
                         invoiceNo: inv.invoiceNo,
                       });
                     }}
-                    className="inline-flex items-center gap-0.5 text-primary hover:text-primary-hover bg-orange-50 hover:bg-orange-100 border border-orange-200 rounded px-1.5 py-0.5 text-[10px] font-medium transition cursor-pointer"
+                    className="inline-flex items-center gap-0.5 text-primary hover:text-primary-hover bg-warning-soft hover:bg-warning-soft border border-warning/30 rounded px-1.5 py-0.5 text-[10px] font-medium transition cursor-pointer"
                     title="View attached original bill"
                   >
                     <Paperclip className="h-3 w-3" />
@@ -284,7 +290,7 @@ export default function Billing() {
             )}
           </div>
 
-          <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 tabular-nums">
+          <div className="flex items-center justify-between text-xs pt-2 border-t border-border tabular-nums">
             <div>
               <span className="text-muted block text-[11px]">Total</span>
               <span className="font-semibold text-text">{formatCurrency(inv.grandTotal)}</span>
@@ -295,7 +301,7 @@ export default function Billing() {
             </div>
             <div className="text-right">
               <span className="text-muted block text-[11px]">Due</span>
-              <span className={`font-bold ${inv.dueAmount > 0 ? 'text-danger' : 'text-slate-500'}`}>
+              <span className={`font-bold ${inv.dueAmount > 0 ? 'text-danger' : 'text-muted'}`}>
                 {formatCurrency(inv.dueAmount)}
               </span>
             </div>
@@ -318,7 +324,7 @@ export default function Billing() {
               className="gap-2 min-h-[44px]"
               title="Record customer advance deposit or date-wise payment"
             >
-              <CreditCard className="h-4 w-4 text-emerald-600" />
+              <CreditCard className="h-4 w-4 text-primary" />
               <span>Receive Advance / Payment</span>
             </Button>
             <Button
@@ -327,7 +333,7 @@ export default function Billing() {
               className="gap-2 min-h-[44px]"
               title="Record an old invoice for past customer without deducting inventory stock"
             >
-              <History className="h-4 w-4 text-amber-600" />
+              <History className="h-4 w-4 text-warning" />
               <span>Record Past Bill</span>
             </Button>
             <Button
@@ -382,8 +388,8 @@ export default function Billing() {
 
       {/* Invoices List */}
       {isError ? (
-        <div className="p-8 text-center bg-red-50 rounded-lg border border-red-200">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-danger mb-3">
+        <div className="p-8 text-center bg-danger-soft rounded-lg border border-danger/30">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-danger-soft text-danger mb-3">
             <AlertCircle className="h-6 w-6" />
           </div>
           <p className="text-sm font-semibold text-danger">
@@ -445,7 +451,7 @@ export default function Billing() {
       >
         <form onSubmit={handlePaymentSubmit} className="space-y-4">
           {paymentError && (
-            <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-danger">
+            <div className="flex items-start gap-2 rounded border border-danger/30 bg-danger-soft p-2.5 text-xs text-danger">
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
               <span>{paymentError}</span>
             </div>
@@ -503,7 +509,7 @@ export default function Billing() {
             onChange={(e) => setPaymentNote(e.target.value)}
           />
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="flex justify-end gap-2 pt-2 border-t border-border">
             <Button
               type="button"
               variant="secondary"

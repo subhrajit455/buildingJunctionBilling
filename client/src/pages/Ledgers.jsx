@@ -29,7 +29,12 @@ import Toast from '../components/ui/Toast';
 import Pagination from '../components/ui/Pagination';
 import CustomerModal from '../components/customers/CustomerModal';
 import { isWebView, safePdfName, savePdf } from '../utils/pdfDownload';
-import logoUrl from '../assets/logo.png';
+import {
+  brandLogoUrl as logoUrl,
+  getBrandColors,
+  getPdfLogoSize,
+  loadBrandLogoDataUrl,
+} from '../utils/pdfBranding';
 import {
   TableWrapper,
   TableHead,
@@ -38,21 +43,6 @@ import {
   TableHeader,
   TableCell,
 } from '../components/ui/Table';
-
-const loadLogoBase64 = async (url) => {
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
-};
 
 export default function Ledgers() {
   const queryClient = useQueryClient();
@@ -106,9 +96,9 @@ export default function Ledgers() {
   });
 
   const settings = settingsResponse || {
-    businessName: 'Sibham Enterprises',
-    gstin: '19DSCPK9203C1ZX',
-    address: 'Government Contractor & General Supplier',
+    businessName: 'Building Junction',
+    gstin: '',
+    address: '',
     phone: '',
     state: 'West Bengal',
   };
@@ -153,21 +143,22 @@ export default function Ledgers() {
         format: 'a4',
       });
 
-      const primaryColor = [194, 65, 12]; // #C2410C
-      const darkColor = [15, 23, 42];     // #0F172A
-      const mutedColor = [100, 116, 139]; // #64748B
+      const {
+        primary: primaryColor,
+        primaryLight: primaryLightColor,
+        text: darkColor,
+        muted: mutedColor,
+        danger: dangerColor,
+        success: successColor,
+        border: borderColor,
+        surface: surfaceColor,
+      } = getBrandColors();
 
       // 1. Business Header & Brand Logo (Left)
-      let logoData = null;
-      try {
-        logoData = await loadLogoBase64(logoUrl);
-      } catch {
-        // Fallback without logo
-      }
+      const logoData = await loadBrandLogoDataUrl();
 
       const hasLogo = !!logoData;
-      const logoW = 15.5;
-      const logoH = 13;
+      const { width: logoW, height: logoH } = getPdfLogoSize(doc, logoData);
       const logoX = 14;
       const logoY = 13.5;
       const textX = hasLogo ? logoX + logoW + 3.5 : 14;
@@ -175,15 +166,15 @@ export default function Ledgers() {
       if (hasLogo) {
         try {
           doc.addImage(logoData, 'PNG', logoX, logoY, logoW, logoH);
-        } catch {
-          // ignore if addImage fails
+        } catch (error) {
+          throw new Error(`Could not add the Building Junction logo to the PDF: ${error.message}`);
         }
       }
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(14);
       doc.setTextColor(...darkColor);
-      doc.text(settings.businessName || 'Sibham Enterprises', textX, 17.5);
+      doc.text(settings.businessName || 'Building Junction', textX, 17.5);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
@@ -221,7 +212,7 @@ export default function Ledgers() {
       doc.text(`Generated: ${formatDate(new Date())}`, 196, 23, { align: 'right' });
 
       // Divider line
-      doc.setDrawColor(226, 232, 240);
+      doc.setDrawColor(...borderColor);
       doc.setLineWidth(0.5);
       const dividerY = Math.max(y + 2, hasLogo ? logoY + logoH + 4 : 28, 31);
       doc.line(14, dividerY, 196, dividerY);
@@ -262,7 +253,7 @@ export default function Ledgers() {
       }
 
       // Current Closing Balance Summary Box (Right side of party box)
-      doc.setFillColor(248, 250, 252);
+      doc.setFillColor(...surfaceColor);
       doc.roundedRect(126, boxY - 1, 70, 19, 2, 2, 'F');
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
@@ -272,9 +263,9 @@ export default function Ledgers() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(12);
       if (closingBalance > 0) {
-        doc.setTextColor(185, 28, 28); // danger
+        doc.setTextColor(...dangerColor);
       } else if (closingBalance < 0) {
-        doc.setTextColor(21, 128, 61); // success
+        doc.setTextColor(...successColor);
       } else {
         doc.setTextColor(...mutedColor);
       }
@@ -329,8 +320,8 @@ export default function Ledgers() {
         body: tableRows,
         theme: 'striped',
         headStyles: {
-          fillColor: darkColor,
-          textColor: [255, 255, 255],
+          fillColor: primaryLightColor,
+          textColor: darkColor,
           fontStyle: 'bold',
           fontSize: 8,
           halign: 'left',
@@ -407,11 +398,16 @@ export default function Ledgers() {
         format: 'a4',
       });
 
-      const primaryColor = [194, 65, 12]; // #C2410C
-      const darkColor = [15, 23, 42];     // #0F172A
-      const mutedColor = [100, 116, 139]; // #64748B
-      const dangerColor = [185, 28, 28];  // #B91C1C
-      const successColor = [21, 128, 61]; // #15803D
+      const {
+        primary: primaryColor,
+        primaryLight: primaryLightColor,
+        text: darkColor,
+        muted: mutedColor,
+        danger: dangerColor,
+        success: successColor,
+        border: borderColor,
+        surface: surfaceColor,
+      } = getBrandColors();
 
       const formatRs = (val) =>
         `Rs. ${new Intl.NumberFormat('en-IN', {
@@ -420,16 +416,10 @@ export default function Ledgers() {
         }).format(Math.abs(Number(val) || 0))}`;
 
       // 1. Business Header & Brand Logo
-      let logoData = null;
-      try {
-        logoData = await loadLogoBase64(logoUrl);
-      } catch {
-        // Fallback without logo
-      }
+      const logoData = await loadBrandLogoDataUrl();
 
       const hasLogo = !!logoData;
-      const logoW = 15.5;
-      const logoH = 13;
+      const { width: logoW, height: logoH } = getPdfLogoSize(doc, logoData);
       const logoX = 14;
       const logoY = 13.5;
       const textX = hasLogo ? logoX + logoW + 3.5 : 14;
@@ -437,15 +427,15 @@ export default function Ledgers() {
       if (hasLogo) {
         try {
           doc.addImage(logoData, 'PNG', logoX, logoY, logoW, logoH);
-        } catch {
-          // ignore if addImage fails
+        } catch (error) {
+          throw new Error(`Could not add the Building Junction logo to the PDF: ${error.message}`);
         }
       }
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(14);
       doc.setTextColor(...darkColor);
-      doc.text(settings.businessName || 'Sibham Enterprises', textX, 17.5);
+      doc.text(settings.businessName || 'Building Junction', textX, 17.5);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
@@ -487,7 +477,7 @@ export default function Ledgers() {
       }
 
       // Divider line
-      doc.setDrawColor(226, 232, 240);
+      doc.setDrawColor(...borderColor);
       doc.setLineWidth(0.5);
       const dividerY = Math.max(y + 2, hasLogo ? logoY + logoH + 4 : 28, 31);
       doc.line(14, dividerY, 196, dividerY);
@@ -503,7 +493,7 @@ export default function Ledgers() {
       const netBalance = totalDue - totalAdvance;
 
       const summaryY = dividerY + 4;
-      doc.setFillColor(248, 250, 252);
+      doc.setFillColor(...surfaceColor);
       doc.roundedRect(14, summaryY, 182, 16, 2, 2, 'F');
 
       // Col 1: Total Count
@@ -596,8 +586,8 @@ export default function Ledgers() {
         body: tableRows,
         theme: 'striped',
         headStyles: {
-          fillColor: darkColor,
-          textColor: [255, 255, 255],
+          fillColor: primaryLightColor,
+          textColor: darkColor,
           fontStyle: 'bold',
           fontSize: 8.5,
           halign: 'left',
@@ -934,8 +924,8 @@ export default function Ledgers() {
                         }}
                         className={`w-full text-left p-3.5 transition-colors flex items-center justify-between min-h-[52px] ${
                           isSelected
-                            ? 'bg-amber-500/10 border-l-4 border-amber-500'
-                            : 'hover:bg-slate-50'
+                            ? 'bg-warning/10 border-l-4 border-warning/30'
+                            : 'hover:bg-surface'
                         }`}
                       >
                         <div className="min-w-0 flex-1 pr-2">
@@ -995,21 +985,21 @@ export default function Ledgers() {
             ) : (
               <Card className="print-area shadow-xs print:border-none print:shadow-none">
                 {/* Print-only brand header with company logo, details & statement title */}
-                <div className="hidden print:flex items-start justify-between border-b border-slate-200 pb-4 mb-4 px-2 pt-2">
+                <div className="hidden print:flex items-start justify-between border-b border-border pb-4 mb-4 px-2 pt-2">
                   <div className="flex items-start gap-3.5">
-                    <div className="h-14 w-14 rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center flex-shrink-0">
+                    <div className="h-14 w-11 rounded-lg border border-border bg-card p-0.5 flex items-center justify-center flex-shrink-0">
                       <img
                         src={logoUrl}
-                        alt="Sibham Enterprises Logo"
+                        alt="Building Junction logo"
                         className="h-full w-full object-contain"
                       />
                     </div>
                     <div>
-                      <h1 className="text-xl font-bold text-slate-900">
-                        {settings.businessName || 'Sibham Enterprises'}
+                      <h1 className="text-xl font-bold text-text">
+                        {settings.businessName || 'Building Junction'}
                       </h1>
                       <p className="text-xs text-muted mt-0.5">
-                        {settings.address || 'Government Contractor & General Supplier'}
+                        {settings.address || ''}
                       </p>
                       <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted mt-1">
                         {settings.phone && <span>Phone: {settings.phone}</span>}
@@ -1154,10 +1144,10 @@ export default function Ledgers() {
                     <div className="flex items-start justify-between">
                       <div>
                         <h1 className="text-xl font-bold text-text">
-                          {settings.businessName || 'Sibham Enterprises'}
+                          {settings.businessName || 'Building Junction'}
                         </h1>
                         <p className="text-xs text-muted">
-                          {settings.address || 'Government Contractor & General Supplier'}
+                          {settings.address || ''}
                         </p>
                         {settings.gstin && (
                           <p className="text-xs text-muted">GSTIN: {settings.gstin}</p>
@@ -1198,19 +1188,19 @@ export default function Ledgers() {
                           return (
                             <div
                               key={entry._id}
-                              className="p-3 rounded-lg border border-border bg-slate-50/50 space-y-1.5"
+                              className="p-3 rounded-lg border border-border bg-surface/50 space-y-1.5"
                             >
                               <div className="flex items-center justify-between text-xs">
                                 <span className="text-muted font-medium">{formatDate(entry.date)}</span>
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 text-slate-700 uppercase">
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface text-text uppercase">
                                   {entry.refType}
                                 </span>
                               </div>
                               <p className="text-xs font-semibold text-text">{entry.narration || entry.refType}</p>
-                              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60 tabular-nums">
+                              <div className="flex items-center justify-between text-xs pt-1 border-t border-border/60 tabular-nums">
                                 <div>
                                   {isDebit && (
-                                    <span className="text-slate-800 font-medium">Debit (-): {formatCurrency(entry.amount)}</span>
+                                    <span className="text-text font-medium">Debit (-): {formatCurrency(entry.amount)}</span>
                                   )}
                                   {isCredit && (
                                     <span className="text-primary font-medium">Credit (+): {formatCurrency(entry.amount)}</span>
@@ -1239,7 +1229,7 @@ export default function Ledgers() {
                       {/* Desktop Statement Table (>= md) */}
                       <div className="hidden md:block overflow-x-auto print:!block print:overflow-visible">
                         <table className="w-full text-left text-sm text-text border-collapse print:text-xs">
-                          <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
+                          <thead className="border-b border-border bg-primary-light text-text text-xs font-semibold uppercase">
                             <tr>
                               <th className="px-4 py-3">Date</th>
                               <th className="px-4 py-3">Description / Ref</th>
@@ -1254,7 +1244,7 @@ export default function Ledgers() {
                               const isCredit = entry.type === 'credit';
 
                               return (
-                                <tr key={entry._id} className="hover:bg-slate-50/50">
+                                <tr key={entry._id} className="hover:bg-surface/50">
                                   <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
                                     {formatDate(entry.date)}
                                   </td>
@@ -1266,7 +1256,7 @@ export default function Ledgers() {
                                       {entry.refType}
                                     </span>
                                   </td>
-                                  <td className="px-4 py-3 text-right font-medium tabular-nums text-slate-800">
+                                  <td className="px-4 py-3 text-right font-medium tabular-nums text-text">
                                     {isDebit ? formatCurrency(entry.amount) : '—'}
                                   </td>
                                   <td className="px-4 py-3 text-right font-medium tabular-nums text-primary">
@@ -1396,8 +1386,8 @@ export default function Ledgers() {
                         }}
                         className={`w-full text-left p-3.5 transition-colors flex items-center justify-between min-h-[52px] ${
                           isSelected
-                            ? 'bg-amber-500/10 border-l-4 border-amber-500'
-                            : 'hover:bg-slate-50'
+                            ? 'bg-warning/10 border-l-4 border-warning/30'
+                            : 'hover:bg-surface'
                         }`}
                       >
                         <div className="min-w-0 flex-1 pr-2">
@@ -1461,21 +1451,21 @@ export default function Ledgers() {
             ) : (
               <Card className="print-area shadow-xs print:border-none print:shadow-none">
                 {/* Print-only brand header with company logo, details & statement title */}
-                <div className="hidden print:flex items-start justify-between border-b border-slate-200 pb-4 mb-4 px-2 pt-2">
+                <div className="hidden print:flex items-start justify-between border-b border-border pb-4 mb-4 px-2 pt-2">
                   <div className="flex items-start gap-3.5">
-                    <div className="h-14 w-14 rounded-lg border border-slate-200 bg-white p-1.5 flex items-center justify-center flex-shrink-0">
+                    <div className="h-14 w-11 rounded-lg border border-border bg-card p-0.5 flex items-center justify-center flex-shrink-0">
                       <img
                         src={logoUrl}
-                        alt="Sibham Enterprises Logo"
+                        alt="Building Junction logo"
                         className="h-full w-full object-contain"
                       />
                     </div>
                     <div>
-                      <h1 className="text-xl font-bold text-slate-900">
-                        {settings.businessName || 'Sibham Enterprises'}
+                      <h1 className="text-xl font-bold text-text">
+                        {settings.businessName || 'Building Junction'}
                       </h1>
                       <p className="text-xs text-muted mt-0.5">
-                        {settings.address || 'Government Contractor & General Supplier'}
+                        {settings.address || ''}
                       </p>
                       <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted mt-1">
                         {settings.phone && <span>Phone: {settings.phone}</span>}
@@ -1617,10 +1607,10 @@ export default function Ledgers() {
                     <div className="flex items-start justify-between">
                       <div>
                         <h1 className="text-xl font-bold text-text">
-                          {settings.businessName || 'Sibham Enterprises'}
+                          {settings.businessName || 'Building Junction'}
                         </h1>
                         <p className="text-xs text-muted">
-                          {settings.address || 'Government Contractor & General Supplier'}
+                          {settings.address || ''}
                         </p>
                         {settings.gstin && (
                           <p className="text-xs text-muted">GSTIN: {settings.gstin}</p>
@@ -1661,16 +1651,16 @@ export default function Ledgers() {
                           return (
                             <div
                               key={entry._id}
-                              className="p-3 rounded-lg border border-border bg-slate-50/50 space-y-1.5"
+                              className="p-3 rounded-lg border border-border bg-surface/50 space-y-1.5"
                             >
                               <div className="flex items-center justify-between text-xs">
                                 <span className="text-muted font-medium">{formatDate(entry.date)}</span>
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-200 text-slate-700 uppercase">
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface text-text uppercase">
                                   {entry.refType}
                                 </span>
                               </div>
                               <p className="text-xs font-semibold text-text">{entry.narration || entry.refType}</p>
-                              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60 tabular-nums">
+                              <div className="flex items-center justify-between text-xs pt-1 border-t border-border/60 tabular-nums">
                                 <div>
                                   {isDebit && (
                                     <span className="text-danger font-medium">Debit (+): {formatCurrency(entry.amount)}</span>
@@ -1702,7 +1692,7 @@ export default function Ledgers() {
                       {/* Desktop Statement Table (>= md) */}
                       <div className="hidden md:block overflow-x-auto print:!block print:overflow-visible">
                         <table className="w-full text-left text-sm text-text border-collapse print:text-xs">
-                          <thead className="border-b border-border bg-slate-50 text-xs font-semibold text-muted uppercase">
+                          <thead className="border-b border-border bg-primary-light text-text text-xs font-semibold uppercase">
                             <tr>
                               <th className="px-4 py-3">Date</th>
                               <th className="px-4 py-3">Description / Narration</th>
@@ -1717,7 +1707,7 @@ export default function Ledgers() {
                               const isCredit = entry.type === 'credit';
 
                               return (
-                                <tr key={entry._id} className="hover:bg-slate-50/50">
+                                <tr key={entry._id} className="hover:bg-surface/50">
                                   <td className="px-4 py-3 text-xs text-muted whitespace-nowrap">
                                     {formatDate(entry.date)}
                                   </td>
@@ -1788,7 +1778,7 @@ export default function Ledgers() {
       >
         <form onSubmit={handleSupplierPaymentSubmit} className="space-y-4">
           {supplierPaymentError && (
-            <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-danger">
+            <div className="flex items-start gap-2 rounded border border-danger/30 bg-danger-soft p-2.5 text-xs text-danger">
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
               <span>{supplierPaymentError}</span>
             </div>
@@ -1864,7 +1854,7 @@ export default function Ledgers() {
       >
         <form onSubmit={handleCustomerPaymentSubmit} className="space-y-4">
           {customerPaymentError && (
-            <div className="flex items-start gap-2 rounded border border-red-200 bg-red-50 p-2.5 text-xs text-danger">
+            <div className="flex items-start gap-2 rounded border border-danger/30 bg-danger-soft p-2.5 text-xs text-danger">
               <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
               <span>{customerPaymentError}</span>
             </div>
